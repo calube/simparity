@@ -139,6 +139,27 @@ class SimulatorRun(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "does not match"):
             self.execute()
 
+    def test_boot_failure_keeps_diagnostics_and_never_starts_tests(self):
+        def failed_boot(args, **kwargs):
+            if args[:3] == ["xcrun", "simctl", "bootstatus"]:
+                self.assertGreater(kwargs["timeout"], 180)
+                kwargs["stdout"].write("Waiting on system services")
+                if timed_out:
+                    raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+                return subprocess.CompletedProcess(args, 1)
+            return self.command(args, **kwargs)
+
+        for timed_out in (False, True):
+            with self.subTest(timed_out=timed_out):
+                self.output = self.project / f"boot-{timed_out}"
+                self.calls.clear()
+                with patch.object(subprocess, "run", side_effect=failed_boot):
+                    with self.assertRaisesRegex(RuntimeError, "timed out" if timed_out else "bootstatus"):
+                        self.execute()
+                self.assertEqual((self.output / "bootstatus.log").read_text(), "Waiting on system services")
+                self.assertFalse(any(args[:2] == ["xcodebuild", "test"] for args in self.calls))
+                self.assertEqual(self.calls[-1], ["xcrun", "simctl", "delete", UDID])
+
     def test_timeout_still_deletes_simulator(self):
         self.timeout = True
         with self.assertRaisesRegex(RuntimeError, "timed out"):

@@ -122,7 +122,12 @@ def _run(project, output, device, os_major):
         metadata["udid"] = udid
         meta_path = output / "apple.json"
         meta_path.write_text(json.dumps(metadata, indent=2) + "\n")
-        _invoke([*simctl, "bootstatus", udid, "-b"], timeout=180)
+        # A cold hosted simulator can spend several minutes starting services.
+        # Keep boot diagnostics even when the subprocess times out.
+        with (output / "bootstatus.log").open("w") as log:
+            boot = _invoke([*simctl, "bootstatus", udid, "-b"], timeout=420, log=log)
+        if boot.returncode:
+            raise RuntimeError(f"simctl bootstatus exited {boot.returncode}, see bootstatus.log")
         bundle = output / "Countertop.xcresult"
         with tempfile.TemporaryDirectory(prefix="simparity-dd-") as derived:
             args = [
