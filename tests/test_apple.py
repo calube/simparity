@@ -1,0 +1,158 @@
+"""Synthetic command transcripts for Xcode 16+ schema. These are not live Apple runs."""
+
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from simparity import apple
+
+UDID = "9115DB69-71DF-47F2-A65E-F5B16EDCDC48"
+MODEL = "com.apple.CoreSimulator.SimDeviceType.iPhone-15"
+MESSAGE = 'Checkout.swift:8: XCTAssertEqual failed: ("2") is not equal to ("1") - retry.orderCount'
+
+
+def runtime(version="18.5", available=True, name="iPhone 15"):
+    return {
+        "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-" + version.replace(".", "-"),
+        "version": version, "isAvailable": available, "buildversion": "22F76",
+        "supportedDeviceTypes": [{"name": name, "identifier": MODEL}],
+    }
+
+
+def case(method="testRetry", status="Passed", messages=()):
+    return {
+        "nodeType": "Test Case", "name": method + "()",
+        "nodeIdentifier": "CheckoutTests/" + method + "()", "result": status,
+        "children": [{"nodeType": "Failure Message", "name": m} for m in messages],
+    }
+
+
+def report(*cases):
+    return {
+        "devices": [{"deviceId": UDID, "platform": "iOS Simulator", "modelName": "iPhone 15",
+                     "osBuildNumber": "22F76", "osVersion": "18.5", "architecture": "arm64"}],
+        "testNodes": [{"nodeType": "Test Plan", "children": [
+            {"nodeType": "Unit test bundle", "children": [
+                {"nodeType": "Test Suite", "children": list(cases)}
+            ]}
+        ]}],
+    }
+
+
+class ResultParsing(unittest.TestCase):
+    def test_preserves_negative_control_and_skips(self):
+        tree = report(case(), case("testBug", "Failed", [MESSAGE]), case("testPending", "Skipped"))
+        outcomes, failures = apple.parse_results(tree)
+        self.assertEqual(outcomes, {"testRetry": "pass", "testBug": "fail", "testPending": "skip"})
+        self.assertEqual(failures, {"testBug": [MESSAGE]})
+
+    def test_malformed_or_ambiguous_runs_cannot_count_as_assertions(self):
+        for data in [
+            {}, report(), report(case(), case()), report(case(status="unknown")),
+            report(case(status="Expected Failure")), report(case(status="Failed")),
+            report(case(status="Failed", messages=["App crashed"])),
+            report(case(status="Failed", messages=[MESSAGE, "Simulator unavailable"])),
+            report(case(messages=[MESSAGE])), report({"nodeType": "Repetition", "children": [case()]}),
+            report({"nodeType": "Test Case", "result": "Passed"}),
+        ]:
+            with self.subTest(data=data), self.assertRaises(RuntimeError):
+                apple.parse_results(data)
+
+
+class SimulatorRun(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = Path(tmp.name)
+        self.output = self.project / "out"
+        self.data = report(case())
+        self.code = 0
+        self.device_id = UDID
+        self.calls = []
+        self.timeout = False
+        self.catalog = {"runtimes": [runtime("18.2"), runtime("26.0"), runtime("18.6", False),
+                                     runtime("18.7", name="iPhone 16"), runtime()]}
+        mock = patch.object(subprocess, "run", side_effect=self.command)
+        mock.start()
+        self.addCleanup(mock.stop)
+
+    def command(self, args, **kwargs):
+        self.calls.append(args)
+        status, text = 0, ""
+        if args == ["xcodebuild", "-version"]:
+            text = "Xcode 16.4\nBuild version 16F6\n"
+        elif args[:2] == ["xcrun", "simctl"]:
+            if args[2] == "list":
+                text = json.dumps(self.catalog)
+            elif args[2] == "create":
+                self.assertEqual(args[-2:], [MODEL, runtime()["identifier"]])
+                text = self.device_id
+            elif args[2] == "bootstatus":
+                self.assertEqual(args[3:], [UDID, "-b"])
+            else:
+                self.assertIn(args[2], ["shutdown", "delete"])
+                self.assertEqual(args[3:], [UDID])
+        elif args[:2] == ["xcodebuild", "test"]:
+            if self.timeout:
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+            self.assertIn("platform=iOS Simulator,id=" + UDID, args)
+            self.assertIn("-derivedDataPath", args)
+            bundle = Path(args[args.index("-resultBundlePath") + 1])
+            bundle.mkdir()
+            (bundle / "Info.plist").touch()
+            status = self.code
+        elif args[:5] == ["xcrun", "xcresulttool", "get", "test-results", "tests"]:
+            text = json.dumps(self.data)
+        else:
+            self.fail(f"Unexpected command {args}")
+        return subprocess.CompletedProcess(args, status, text, "")
+
+    def execute(self):
+        return apple.run(self.project, self.output, "iPhone 15", 18)
+
+    def test_success_records_runtime_and_deletes_only_the_new_simulator(self):
+        self.assertEqual(self.execute(), {"testRetry": "pass"})
+        self.assertEqual(self.calls[-1], ["xcrun", "simctl", "delete", UDID])
+        meta = json.loads((self.output / "apple.json").read_text())
+        self.assertEqual(meta["xcode_build"], "16F6")
+        self.assertEqual(meta["runtime_version"], "18.5")
+        self.assertEqual(json.loads((self.output / "tests.json").read_text()), self.data)
+        with self.assertRaisesRegex(RuntimeError, "fresh"):
+            self.execute()
+
+    def test_exit_65_with_real_assertion(self):
+        self.code = 65
+        self.data = report(case(status="Failed", messages=[MESSAGE]))
+        self.assertEqual(self.execute(), {"testRetry": "fail"})
+
+    def test_exit_65_without_assertion_invalid(self):
+        self.code = 65
+        with self.assertRaisesRegex(RuntimeError, "disagree"):
+            self.execute()
+        self.assertEqual(self.calls[-1], ["xcrun", "simctl", "delete", UDID])
+
+    def test_wrong_destination_is_rejected(self):
+        self.data["devices"][0]["modelName"] = "iPhone 16"
+        with self.assertRaisesRegex(RuntimeError, "does not match"):
+            self.execute()
+
+    def test_timeout_still_deletes_simulator(self):
+        self.timeout = True
+        with self.assertRaisesRegex(RuntimeError, "timed out"):
+            self.execute()
+        self.assertEqual(self.calls[-1], ["xcrun", "simctl", "delete", UDID])
+
+    def test_missing_runtime_has_no_fallback_to_another_major(self):
+        self.catalog = {"runtimes": [runtime("26.0")]}
+        with self.assertRaisesRegex(RuntimeError, "No available"):
+            self.execute()
+        self.assertEqual(self.calls[-1][2], "list")
+
+    def test_invalid_create_output_is_never_forwarded_to_delete(self):
+        self.device_id = "all"
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.assertEqual(self.calls[-1][2], "create")

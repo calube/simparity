@@ -1,0 +1,18 @@
+2026-12-22 08:27:59.446 Countertop[1622:436400] isim: launching Countertop (io.example.Countertop) on iPhone 15
+2026-12-22 08:27:59.446 Countertop[1622:436400] isim: launch screen: UILaunchScreen (empty)
+2026-12-22 08:27:59.447 Countertop[1622:436400] isim: scenes: isim-1E646B49 (0..393)
+Test Suite 'All tests' started at 2026-12-22 08:27:59.653
+Test Suite 'CountertopTests.xctest' started at 2026-12-22 08:27:59.653
+Test Suite 'CountertopTests' started at 2026-12-22 08:27:59.653
+Test Case '-[CountertopTests.CountertopTests testDifferentOrdersAreNotCollapsed]' started.
+Test Case '-[CountertopTests.CountertopTests testDifferentOrdersAreNotCollapsed]' passed (0.000 seconds).
+Test Case '-[CountertopTests.CountertopTests testLostResponseAndRetry]' started.
+Countertop/CountertopTests/CountertopTests.swift:20: error: -[CountertopTests.CountertopTests testLostResponseAndRetry] : XCTAssertEqual failed: ("2") is not equal to ("1") - retry.orderCount
+Countertop/CountertopTests/CountertopTests.swift:21: error: -[CountertopTests.CountertopTests testLostResponseAndRetry] : XCTAssertEqual failed: ("Optional(105)") is not equal to ("Optional(104)")
+Test Case '-[CountertopTests.CountertopTests testLostResponseAndRetry]' failed (0.000 seconds).
+Test Suite 'CountertopTests' failed at 2026-12-22 08:27:59.653.
+	 Executed 2 tests, with 2 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'CountertopTests.xctest' failed at 2026-12-22 08:27:59.653.
+	 Executed 2 tests, with 2 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'All tests' failed at 2026-12-22 08:27:59.653.
+	 Executed 2 tests, with 2 failures (0 unexpected) in 0.001 (0.001) seconds

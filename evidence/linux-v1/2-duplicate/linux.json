@@ -1,0 +1,8 @@
+{
+  "device": "iPhone 15",
+  "os_major": 18,
+  "isim": "isim 0.36.0",
+  "swift": "Swift 6.2.4",
+  "clang": "Debian clang version 21.1.8 (++20251221033036+2078da43e25a-1~exp1~20251221153213.50)",
+  "test_exit": 65
+}

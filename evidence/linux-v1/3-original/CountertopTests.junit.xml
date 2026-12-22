@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="CountertopTests.xctest" tests="2" failures="0" skipped="0" time="0.001">
+  <testsuite name="CountertopTests" tests="2" failures="0" skipped="0" time="0.001">
+    <testcase classname="CountertopTests.CountertopTests" name="testDifferentOrdersAreNotCollapsed" time="0.001"/>
+    <testcase classname="CountertopTests.CountertopTests" name="testLostResponseAndRetry" time="0.000"/>
+  </testsuite>
+</testsuites>

@@ -1,0 +1,192 @@
+"""Exercise the evidence gate with Linux measurements and synthetic Apple JSON."""
+from contextlib import redirect_stderr, redirect_stdout
+import io
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from simparity import collect
+from simparity.__main__ import main
+from simparity.compare import compare, report
+
+ARCHIVE = collect.ROOT / "evidence/linux-v1"
+
+
+def all_pass():
+    return {key: ["pass"] * collect.SUITE["trials"] for key in collect.CASES}
+
+
+class Metrics(unittest.TestCase):
+    def test_only_every_pass_on_both_is_green(self):
+        self.assertTrue(compare(all_pass(), all_pass())["all_confirmed"])
+        for left, right, label in [
+            ("pass", "fail", "false_pass"), ("fail", "pass", "linux_gap"),
+            ("fail", "fail", "both_fail"), ("skip", "pass", "skipped"),
+        ]:
+            with self.subTest(label=label):
+                linux, apple = all_pass(), all_pass()
+                linux["timer.stack"] = [left] * 3
+                apple["timer.stack"] = [right] * 3
+                data = compare(linux, apple)
+                self.assertFalse(data["all_confirmed"])
+                self.assertEqual(data["rows"]["timer.stack"]["result"], label)
+                self.assertEqual(data["confirmed_fraction"], 6 / 7)
+
+    def test_flaky_has_no_vote_and_rate_uses_only_stable_linux_passes(self):
+        linux, apple = all_pass(), all_pass()
+        apple["ui.retry"] = ["fail"] * 3
+        linux["state.reinsert"] = ["fail"] * 3
+        linux["timer.stack"][1] = "fail"
+        data = compare(linux, apple)
+        self.assertEqual(data["stable_pairs"], 6)
+        self.assertEqual(data["false_pass_rate"], 1 / 5)
+        self.assertEqual(data["counts"]["flaky"], 1)
+        self.assertFalse(data["all_confirmed"])
+
+    def test_no_stable_pair_has_no_percentage(self):
+        data = compare(all_pass(), None)
+        self.assertEqual(data["stable_pairs"], 0)
+        self.assertIsNone(data["confirmed_fraction"])
+        self.assertIsNone(data["false_pass_rate"])
+        self.assertFalse(data["all_confirmed"])
+
+    def test_unknown_and_absent_probes_rejected(self):
+        for invalid in [["pass"], ["pass", "pass", "maybe"]]:
+            with self.assertRaises(ValueError):
+                compare({**all_pass(), "ui.retry": invalid}, all_pass())
+        with self.assertRaises(ValueError):
+            compare({}, all_pass())
+
+
+class Evidence(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.data = self.root / "linux"
+        shutil.copytree(ARCHIVE, self.data)
+        self.run = collect.read(self.data / "run.json")
+
+    def check(self):
+        collect.write(self.data / "run.json", self.run)
+        return collect.load(self.data, "linux")
+
+    def test_real_linux_evidence_has_repeatable_stack_failure_and_no_apple_score(self):
+        # Replays the pinned v1 fixture. Update this test explicitly when publishing a new cohort.
+        results, _ = self.check()
+        self.assertEqual(results["timer.stack"], ["fail"] * 3)
+        self.assertEqual(results["timer.directStack"], ["pass"] * 3)
+        self.assertEqual(report(self.data, None)["counts"], {"unpaired": 7})
+
+    def test_wrong_source_hash(self):
+        self.run["contract"]["fixtures"]["original"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "mismatch"):
+            self.check()
+
+    def test_missing_or_tampered_evidence(self):
+        path = self.data / "1-original/isim.log"
+        path.write_text("overwritten")
+        with self.assertRaisesRegex(ValueError, "Evidence changed"):
+            self.check()
+        path.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.check()
+
+    def test_summary_cannot_override_raw_failure(self):
+        self.run["samples"]["1-original"]["results"]["timer.stack"] = "pass"
+        with self.assertRaisesRegex(ValueError, "Inconsistent"):
+            self.check()
+
+    def test_copying_a_trial_with_a_new_id_is_rejected(self):
+        shutil.copytree(self.data / "1-original", self.data / "2-original", dirs_exist_ok=True)
+        self.run["samples"]["2-original"]["files"] = self.run["samples"]["1-original"]["files"]
+        with self.assertRaisesRegex(ValueError, "Repeated raw"):
+            self.check()
+
+    def test_failure_at_wrong_assertion_cannot_satisfy_control(self):
+        sample = self.data / "2-duplicate"
+        xml = sample / "CountertopUITests.junit.xml"
+        xml.write_text(xml.read_text().replace("retry.orderCount", "unrelated"))
+        self.run["samples"][sample.name]["files"] = collect.raw_hashes(sample, "linux")
+        with self.assertRaisesRegex(ValueError, "Negative control"):
+            self.check()
+
+    def test_control_drift_is_not_a_valid_pair(self):
+        sample = self.data / "2-duplicate"
+        xml = sample / "CountertopUITests.junit.xml"
+        xml.write_text(xml.read_text().replace("testTimerAdvances", "x")
+                       .replace("testTimerInStack", "testTimerAdvances").replace('name="x"', 'name="testTimerInStack"'))
+        row = self.run["samples"][sample.name]
+        row["files"] = collect.raw_hashes(sample, "linux")
+        row["results"].update({"timer.text": "fail", "timer.stack": "pass"})
+        with self.assertRaisesRegex(ValueError, "control drift"):
+            self.check()
+
+    def test_duplicate_and_missing_trials(self):
+        samples = self.run["samples"]
+        samples["2-original"]["id"] = samples["1-original"]["id"]
+        with self.assertRaisesRegex(ValueError, "Repeated sample"):
+            self.check()
+        del samples["2-original"]
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            self.check()
+
+    def test_wrong_backend_and_incomplete_collection(self):
+        self.run["backend"] = "apple"
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.check()
+        self.run.update(backend="linux", complete=False)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.check()
+
+    def test_json_duplicate_keys(self):
+        path = self.root / "invalid.json"
+        path.write_text('{"ok":false,"ok":true}')
+        with self.assertRaisesRegex(ValueError, "Duplicate key"):
+            collect.read(path)
+
+    def test_cli_fails_closed_without_real_apple_evidence(self):
+        for suffix, extra, expected in [("single", [], 1), ("bad", ["--apple", str(self.data)], 2)]:
+            out = self.root / suffix
+            args = ["simparity", "compare", "--linux", str(self.data), "--out", str(out), *extra]
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main(), expected)
+            self.assertEqual((out / "report.json").exists(), expected == 1)
+
+    def test_compare_pipeline_with_synthetic_xcresult_export(self):
+        # Simulated transcripts exist only in this temporary directory.
+        target = self.root / "apple"
+        self.run["backend"] = "apple"
+        for key, row in self.run["samples"].items():
+            dest = target / key
+            dest.mkdir(parents=True)
+            identity = str(uuid4()).upper()
+            info = {"modelName": "iPhone 15", "osBuildNumber": "TEST", "architecture": "arm64",
+                    "platform": "iOS Simulator", "deviceId": identity, "osVersion": "18.5"}
+            errors, nodes = {}, []
+            row["id"] = str(uuid4())
+            for probe, method in collect.CASES.items():
+                broken = key.endswith("-duplicate") and probe in collect.MUTATION["must_fail"]
+                node = {"nodeType": "Test Case", "nodeIdentifier": f"T/{method}()",
+                        "result": "Failed" if broken else "Passed"}
+                if broken:
+                    message = "XCTAssertEqual failed - retry.orderCount"
+                    node["children"] = [{"nodeType": "Failure Message", "name": message}]
+                    errors[method] = [message]
+                nodes.append(node)
+                row["results"][probe] = "fail" if broken else "pass"
+            collect.write(dest / "tests.json", {"devices": [info], "testNodes": nodes})
+            collect.write(dest / "apple.json", {"udid": identity, "device": "iPhone 15",
+                          "runtime_version": "18.5", "runtime_identifier": "TEST",
+                          "xcode_build": "TEST", "xcode_version": "16.4", "runtime_build": "TEST",
+                          "architecture": "arm64", "failure_messages": errors, "test_exit": 65 if errors else 0})
+            (dest / "xcodebuild.log").write_text("synthetic")
+            row["files"] = collect.raw_hashes(dest, "apple")
+        collect.write(target / "run.json", self.run)
+        data = report(self.data, target)
+        self.assertEqual(data["counts"], {"both_pass": 6, "linux_gap": 1})
+        self.assertFalse(data["all_confirmed"])

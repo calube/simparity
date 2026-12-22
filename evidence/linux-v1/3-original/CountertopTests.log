@@ -1,0 +1,16 @@
+2026-12-22 08:27:42.270 Countertop[1325:e5c400] isim: launching Countertop (io.example.Countertop) on iPhone 15
+2026-12-22 08:27:42.270 Countertop[1325:e5c400] isim: launch screen: UILaunchScreen (empty)
+2026-12-22 08:27:42.271 Countertop[1325:e5c400] isim: scenes: isim-6AC41728 (0..393)
+Test Suite 'All tests' started at 2026-12-22 08:27:42.478
+Test Suite 'CountertopTests.xctest' started at 2026-12-22 08:27:42.478
+Test Suite 'CountertopTests' started at 2026-12-22 08:27:42.478
+Test Case '-[CountertopTests.CountertopTests testDifferentOrdersAreNotCollapsed]' started.
+Test Case '-[CountertopTests.CountertopTests testDifferentOrdersAreNotCollapsed]' passed (0.001 seconds).
+Test Case '-[CountertopTests.CountertopTests testLostResponseAndRetry]' started.
+Test Case '-[CountertopTests.CountertopTests testLostResponseAndRetry]' passed (0.000 seconds).
+Test Suite 'CountertopTests' passed at 2026-12-22 08:27:42.479.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'CountertopTests.xctest' passed at 2026-12-22 08:27:42.479.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'All tests' passed at 2026-12-22 08:27:42.479.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds

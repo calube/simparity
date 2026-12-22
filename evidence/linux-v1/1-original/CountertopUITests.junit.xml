@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="CountertopUITests.xctest" tests="5" failures="1" skipped="0" time="15.349">
+  <testsuite name="CountertopUITests" tests="5" failures="1" skipped="0" time="15.349">
+    <testcase classname="CountertopUITests.CountertopUITests" name="testConditionalStateResets" time="1.146"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testDirectTimerInStack" time="4.403"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testRetryKeepsOneOrder" time="1.053"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testTimerAdvances" time="4.364"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testTimerInStack" time="4.382">
+      <failure message="XCTAssertNotEqual failed: (&quot;0:00 ago&quot;) is equal to (&quot;0:00 ago&quot;) - timer.didNotAdvance">Countertop/CountertopUITests/CountertopUITests.swift:56</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

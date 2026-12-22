@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="CountertopTests.xctest" tests="2" failures="2" skipped="0" time="0.001">
+  <testsuite name="CountertopTests" tests="2" failures="2" skipped="0" time="0.001">
+    <testcase classname="CountertopTests.CountertopTests" name="testDifferentOrdersAreNotCollapsed" time="0.000"/>
+    <testcase classname="CountertopTests.CountertopTests" name="testLostResponseAndRetry" time="0.000">
+      <failure message="XCTAssertEqual failed: (&quot;2&quot;) is not equal to (&quot;1&quot;) - retry.orderCount">Countertop/CountertopTests/CountertopTests.swift:20</failure>
+      <failure message="XCTAssertEqual failed: (&quot;Optional(105)&quot;) is not equal to (&quot;Optional(104)&quot;)">Countertop/CountertopTests/CountertopTests.swift:21</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

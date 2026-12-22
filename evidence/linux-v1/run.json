@@ -1,0 +1,138 @@
+{
+  "backend": "linux",
+  "complete": true,
+  "contract": {
+    "device": "iPhone 15",
+    "fixtures": {
+      "duplicate": "87c03bec191ef568620bb4299975de937a28f1b86d0690dc8c7d20788d709a4c",
+      "original": "978e4893d366bf398809765f22dfbd1de04b3bbe0e1b9a91079181d39b9cfb51"
+    },
+    "lock_sha256": "27b39b7bca991429f200ba718504eea43b3d5cfb388ec73f211936a1339ca7c4",
+    "os_major": 18,
+    "schema": 1,
+    "suite_sha256": "812bed649684f2d0d62827b3d200269d33cfc4e4bbd6921347dfcb9505cd9d8b",
+    "trials": 3
+  },
+  "samples": {
+    "1-duplicate": {
+      "files": {
+        "CountertopTests.junit.xml": "684929e97ab28793276b47734bde7f29cab4a2d752adc07f0ea0fbe1ea586e41",
+        "CountertopUITests.junit.xml": "534cce27f2a2afc034ddd9d0d1dfc2466fdf5c9f501aeee2c65d18452f627341",
+        "isim.log": "73b01b89db2bf989f6ea10abbca27883fd74b8fca1cb229992bef3ef44d65a1b",
+        "linux.json": "c3006106d3cc58d827429a0ec498806349b69550cba952dd299eeac8a7155c27"
+      },
+      "id": "ad6942cd-9aba-494e-a674-a3462ec1f8db",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "fail",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "fail",
+        "timer.text": "pass",
+        "ui.retry": "fail"
+      },
+      "seconds": 17.561,
+      "start": "2026-12-22T14:26:48.408079+00:00"
+    },
+    "1-original": {
+      "files": {
+        "CountertopTests.junit.xml": "277c28afc13e8a7fdf7ffe9fa2802988be9296d45ad2fc2bf82b673bae181c07",
+        "CountertopUITests.junit.xml": "53e1736715648be656ad67df1de80f175c5d23caae05e269434d433b5ab19ad5",
+        "isim.log": "6ef4e28dbb26e5693bfe006e8d5e0ec3f54b0227bda767cac831c57843f1a1ae",
+        "linux.json": "c3006106d3cc58d827429a0ec498806349b69550cba952dd299eeac8a7155c27"
+      },
+      "id": "6be3407b-d876-4d6e-9fbf-d2baeb0e4ff6",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "pass",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "fail",
+        "timer.text": "pass",
+        "ui.retry": "pass"
+      },
+      "seconds": 17.359,
+      "start": "2026-12-22T14:26:31.042216+00:00"
+    },
+    "2-duplicate": {
+      "files": {
+        "CountertopTests.junit.xml": "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+        "CountertopUITests.junit.xml": "4800d44f07d7d79133535778de272b2c117bd26842ad0e437b606020c57d2d1a",
+        "isim.log": "8cff02a82fbe9305b8af52e53fd834546c385ce0ebffb9dabe86919f2686ae00",
+        "linux.json": "c3006106d3cc58d827429a0ec498806349b69550cba952dd299eeac8a7155c27"
+      },
+      "id": "2269a761-c600-4f3b-be16-f00d1034330c",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "fail",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "fail",
+        "timer.text": "pass",
+        "ui.retry": "fail"
+      },
+      "seconds": 17.445,
+      "start": "2026-12-22T14:27:23.448751+00:00"
+    },
+    "2-original": {
+      "files": {
+        "CountertopTests.junit.xml": "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+        "CountertopUITests.junit.xml": "6fd2db6c9c368dca3bcd44d9b2190609b9c10d098c47bbe1711da1159d6a22ca",
+        "isim.log": "f8ae4b1c94abd8bb489f372dfe25317e0433289b874651987cd277ac0ffbcdb7",
+        "linux.json": "c3006106d3cc58d827429a0ec498806349b69550cba952dd299eeac8a7155c27"
+      },
+      "id": "e6cb085d-8482-4267-b804-126a5b324b50",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "pass",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "fail",
+        "timer.text": "pass",
+        "ui.retry": "pass"
+      },
+      "seconds": 17.469,
+      "start": "2026-12-22T14:27:05.974207+00:00"
+    },
+    "3-duplicate": {
+      "files": {
+        "CountertopTests.junit.xml": "684929e97ab28793276b47734bde7f29cab4a2d752adc07f0ea0fbe1ea586e41",
+        "CountertopUITests.junit.xml": "4c059af4594694e2e14d4973ed54468801ffa9cc0ea73cfc27b20aee06ecd3b9",
+        "isim.log": "31339e3aab5844e4359e0cbe3f2b44648fded9f3c1d1ca342214c672b1038c94",
+        "linux.json": "c3006106d3cc58d827429a0ec498806349b69550cba952dd299eeac8a7155c27"
+      },
+      "id": "65134547-62f7-4779-9824-112d82c9cc00",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "fail",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "fail",
+        "timer.text": "pass",
+        "ui.retry": "fail"
+      },
+      "seconds": 17.381,
+      "start": "2026-12-22T14:27:58.212287+00:00"
+    },
+    "3-original": {
+      "files": {
+        "CountertopTests.junit.xml": "1b8ff579c9b383f4be30360e6843feac60f2a6a0e900981bef10bf5bbaa57462",
+        "CountertopUITests.junit.xml": "dce5424ad9adc70afd53b9e87227d7c97527464956434fccded6269dce491720",
+        "isim.log": "38ea8de2ed6114ea26ee092a4156b00ee244d7775c9d1b1ce7dff9265636dc09",
+        "linux.json": "c3006106d3cc58d827429a0ec498806349b69550cba952dd299eeac8a7155c27"
+      },
+      "id": "e08b3d4a-8538-47ac-ace4-5e83f36ccdeb",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "pass",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "fail",
+        "timer.text": "pass",
+        "ui.retry": "pass"
+      },
+      "seconds": 17.303,
+      "start": "2026-12-22T14:27:40.898747+00:00"
+    }
+  }
+}
