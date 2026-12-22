@@ -28,13 +28,16 @@ jobs:
           - backend: linux
             runner: ubuntu-24.04
             image: debian:13
+            minutes: 40
           - backend: apple
             # Use the Intel pool while arm64 capacity is constrained. Keep the v1 iOS 18 profile.
             runner: macos-15-intel
             image: ''
+            # Six serial builds took an estimated 84 minutes on Intel.
+            minutes: 120
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
-    timeout-minutes: 40
+    timeout-minutes: ${{ matrix.minutes }}
     steps:
       - name: Prepare Debian
         if: matrix.backend == 'linux'

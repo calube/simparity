@@ -1,4 +1,4 @@
-"""Synthetic command transcripts for Xcode 16+ schema. These are not live Apple runs."""
+"""Synthetic Xcode commands and a sanitized real XCResult parser fixture."""
 
 import json
 from pathlib import Path
@@ -43,6 +43,23 @@ def report(*cases):
 
 
 class ResultParsing(unittest.TestCase):
+    def test_real_xcode16_duplicate_keeps_both_assertion_markers(self):
+        # Run 51111302026, sample 1-duplicate. Only the test tree is retained.
+        path = Path(__file__).parent / "fixtures/xcode16-duplicate.json"
+        results, failures = apple.parse_results(json.loads(path.read_text()))
+        self.assertEqual(results, {
+            "testDifferentOrdersAreNotCollapsed": "pass",
+            "testLostResponseAndRetry": "fail",
+            "testConditionalStateResets": "pass",
+            "testDirectTimerInStack": "pass",
+            "testRetryKeepsOneOrder": "fail",
+            "testTimerAdvances": "pass",
+            "testTimerInStack": "pass",
+        })
+        for name in ("testLostResponseAndRetry", "testRetryKeepsOneOrder"):
+            self.assertEqual(len(failures[name]), 2)
+            self.assertEqual(sum(m.endswith(" - retry.orderCount") for m in failures[name]), 1)
+
     def test_preserves_negative_control_and_skips(self):
         tree = report(case(), case("testBug", "Failed", [MESSAGE]), case("testPending", "Skipped"))
         outcomes, failures = apple.parse_results(tree)
