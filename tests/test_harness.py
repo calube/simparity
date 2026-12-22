@@ -109,11 +109,17 @@ class Evidence(unittest.TestCase):
 
     def test_failure_at_wrong_assertion_cannot_satisfy_control(self):
         sample = self.data / "2-duplicate"
-        xml = sample / "CountertopUITests.junit.xml"
-        xml.write_text(xml.read_text().replace("retry.orderCount", "unrelated"))
-        self.run["samples"][sample.name]["files"] = collect.raw_hashes(sample, "linux")
-        with self.assertRaisesRegex(ValueError, "Negative control"):
-            self.check()
+        for probe, suite in (("order.retry", "CountertopTests"), ("ui.retry", "CountertopUITests")):
+            xml = sample / f"{suite}.junit.xml"
+            original = xml.read_text()
+            for wrong in ("unrelated", "retry.orderCountExtra", "other.retry.orderCount",
+                          "expected &quot;retry.orderCount&quot;"):
+                with self.subTest(probe=probe, wrong=wrong):
+                    xml.write_text(original.replace("retry.orderCount", wrong))
+                    self.run["samples"][sample.name]["files"] = collect.raw_hashes(sample, "linux")
+                    with self.assertRaisesRegex(ValueError, f"Negative control missed: {probe}"):
+                        self.check()
+            xml.write_text(original)
 
     def test_control_drift_is_not_a_valid_pair(self):
         sample = self.data / "2-duplicate"
@@ -190,3 +196,13 @@ class Evidence(unittest.TestCase):
         data = report(self.data, target)
         self.assertEqual(data["counts"], {"both_pass": 6, "linux_gap": 1})
         self.assertFalse(data["all_confirmed"])
+
+        # Keep both the exported failure and its metadata consistent.
+        sample = target / "1-duplicate"
+        for filename in ("tests.json", "apple.json"):
+            path = sample / filename
+            path.write_text(path.read_text().replace("retry.orderCount", "retry.orderCountExtra"))
+        self.run["samples"][sample.name]["files"] = collect.raw_hashes(sample, "apple")
+        collect.write(target / "run.json", self.run)
+        with self.assertRaisesRegex(ValueError, "Negative control missed"):
+            report(self.data, target)
