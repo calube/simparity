@@ -37,3 +37,5 @@ Start cohort 2 with state and identity, text and layout, navigation and presenta
 - **Later** add project adapters and an agent API for build, launch, observe, act and assert. Let an agent query exactly which behaviors were verified and on which versions. Use an explicit Mac fallback for unverified requirements.
 
 The project does not aim to redistribute Apple software, replace release signing, claim device performance from a simulator, or promise compatibility with arbitrary App Store binaries.
+
+Follow the [iteration log](https://github.com/calube/simparity/issues/1) and [Codex instructions](../AGENTS.md) for current experiments.
