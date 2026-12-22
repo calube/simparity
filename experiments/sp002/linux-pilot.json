@@ -1,0 +1,343 @@
+{
+  "callback_observations": {
+    "sp001": [
+      {
+        "dismissed_label": true,
+        "done_button": true,
+        "seconds": 0.0004885196685791016
+      },
+      {
+        "dismissed_label": true,
+        "done_button": false,
+        "seconds": 0.15469074249267578
+      },
+      {
+        "dismissed_label": true,
+        "done_button": false,
+        "seconds": 0.3659548759460449
+      },
+      {
+        "dismissed_label": true,
+        "done_button": false,
+        "seconds": 0.676999568939209
+      },
+      {
+        "dismissed_label": true,
+        "done_button": false,
+        "seconds": 1.087907314300537
+      },
+      {
+        "dismissed_label": true,
+        "done_button": false,
+        "seconds": 3.0991570949554443
+      }
+    ],
+    "stock": [
+      {
+        "dismissed_label": true,
+        "done_button": true,
+        "seconds": 0.00034880638122558594
+      },
+      {
+        "dismissed_label": true,
+        "done_button": false,
+        "seconds": 0.13724994659423828
+      },
+      {
+        "dismissed_label": true,
+        "done_button": false,
+        "seconds": 0.34863829612731934
+      },
+      {
+        "dismissed_label": true,
+        "done_button": false,
+        "seconds": 0.660722017288208
+      },
+      {
+        "dismissed_label": true,
+        "done_button": false,
+        "seconds": 1.071793556213379
+      },
+      {
+        "dismissed_label": true,
+        "done_button": false,
+        "seconds": 3.0829052925109863
+      }
+    ]
+  },
+  "environment": {
+    "clang": "Debian clang version 21.1.8 (++20251221033036+2078da43e25a-1~exp1~20251221153213.50)",
+    "device": "iPhone 15",
+    "isim": "isim 0.36.0",
+    "os_major": 18,
+    "swift": "Swift 6.2.4"
+  },
+  "fixture": {
+    "device": "iPhone 15",
+    "fixtures": {
+      "duplicate": "3dc692ec1050b3e1521e10c879dcc1467d1e0ea78b8fc958d06a66aebfaa1bfe",
+      "original": "1286764f591fb69ba76d7b6327fb435b196bcab7580b60d80708594851a47b9c"
+    },
+    "lock_sha256": "27b39b7bca991429f200ba718504eea43b3d5cfb388ec73f211936a1339ca7c4",
+    "os_major": 18,
+    "schema": 1,
+    "suite_sha256": "60fdb522875ff97f0431f74a75f01be7694f57e9b8c1fa3e0322c2bc61483d2a",
+    "trials": 3
+  },
+  "injected_fixture_sha256": "11a984a1815aa3bef2ab48798c77d9136d413f1b68d3b566059da77a98a55723",
+  "injection_sp001": {
+    "testExplicitIdentityReset": [
+      "XCTAssertTrue failed - identity.reset",
+      "XCTAssertFalse failed"
+    ],
+    "testReceiptPercent": [
+      "XCTAssertTrue failed - text.percent"
+    ],
+    "testRemovalCallback": [
+      "XCTAssertTrue failed - lifecycle.removal"
+    ],
+    "testSheetDismissal": [
+      "XCTAssertTrue failed - sheet.callback"
+    ],
+    "testStoredPreference": [
+      "XCTAssertTrue failed - storage.relaunch",
+      "XCTAssertFalse failed"
+    ]
+  },
+  "injection_sp002": {
+    "testExplicitIdentityReset": [
+      "XCTAssertTrue failed - identity.reset",
+      "XCTAssertFalse failed"
+    ],
+    "testReceiptPercent": [
+      "XCTAssertTrue failed - text.percent"
+    ],
+    "testRemovalCallback": [
+      "XCTAssertTrue failed - lifecycle.removal"
+    ],
+    "testSheetDismissal": [
+      "XCTAssertTrue failed - sheet.callback"
+    ],
+    "testStoredPreference": [
+      "XCTAssertTrue failed - storage.relaunch",
+      "XCTAssertFalse failed"
+    ]
+  },
+  "linux": {
+    "sp001": {
+      "duplicate1": {
+        "failed": [
+          "order.retry",
+          "presentation.dismissal",
+          "ui.retry"
+        ],
+        "junit_sha256": [
+          "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+          "18d0a944e7a685a08a90978400f426b7d0eda06cd6348990763e8dc78c688d6e"
+        ],
+        "test_seconds": 19.988
+      },
+      "duplicate2": {
+        "failed": [
+          "order.retry",
+          "presentation.dismissal",
+          "ui.retry"
+        ],
+        "junit_sha256": [
+          "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+          "58fe3888a0238b1a316f3969eec8f20d2a1a7c302036b85b0a84ff15d889a957"
+        ],
+        "test_seconds": 19.889
+      },
+      "duplicate3": {
+        "failed": [
+          "order.retry",
+          "presentation.dismissal",
+          "ui.retry"
+        ],
+        "junit_sha256": [
+          "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+          "b6ecae4496fe002d956cbd190194d1c9a686cc756b0c4b0eacd1182eb287ca53"
+        ],
+        "test_seconds": 19.792
+      },
+      "original1": {
+        "failed": [
+          "presentation.dismissal"
+        ],
+        "junit_sha256": [
+          "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+          "03fcb5ae6e3fb59ed631810f98d8d84850c6b2f851975c63abfec24b57cbc946"
+        ],
+        "test_seconds": 19.523
+      },
+      "original2": {
+        "failed": [
+          "presentation.dismissal"
+        ],
+        "junit_sha256": [
+          "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+          "15f212bb421e75fd80d27911e0a537a87f65a6082212f589838fb95bc2b9b6fb"
+        ],
+        "test_seconds": 19.61
+      },
+      "original3": {
+        "failed": [
+          "presentation.dismissal"
+        ],
+        "junit_sha256": [
+          "eb6e1d9e75b52e5058a0a3a48aa515ae6f6b7131b48bcf0f28cf8a9921d15fed",
+          "e91c5608bfab1b3fc7b6f29094e901801ee932c19eae347b8faaab31872e9d34"
+        ],
+        "test_seconds": 19.766
+      }
+    },
+    "sp002": {
+      "duplicate1": {
+        "failed": [
+          "order.retry",
+          "ui.retry"
+        ],
+        "junit_sha256": [
+          "8103bb031ef3516cdec3d6734d74f76abbd5989f4f183eec6e6af915105d30ae",
+          "57b6266e1c197ca74dfdf8e751bdfefe44f9be97fa6baab8323cde5d40f5a2a6"
+        ],
+        "test_seconds": 19.786
+      },
+      "duplicate2": {
+        "failed": [
+          "order.retry",
+          "ui.retry"
+        ],
+        "junit_sha256": [
+          "d438233f102ef8f5b26ef828b6860e6980b74387bc3bcfc7506e21d244ec4226",
+          "5501f9dc62b3c9859c54aa7c1b71323eb7111a564cc3e0851253704fbbf05c63"
+        ],
+        "test_seconds": 19.646
+      },
+      "duplicate3": {
+        "failed": [
+          "order.retry",
+          "ui.retry"
+        ],
+        "junit_sha256": [
+          "6126fd74b66b238308ac13f4abc60b74d2a41a9f2ced91a4a867e4bb1900d8fb",
+          "3dd38625553fd1a952eebee37eaffb250c703dbc3ad627dcb52b7c41874a3200"
+        ],
+        "test_seconds": 20.634
+      },
+      "original1": {
+        "failed": [],
+        "junit_sha256": [
+          "1b8ff579c9b383f4be30360e6843feac60f2a6a0e900981bef10bf5bbaa57462",
+          "90c74db9d025347ca4ae9a29de770e5cd5ae3618b12d233640fa1dcb277272b4"
+        ],
+        "test_seconds": 19.983
+      },
+      "original2": {
+        "failed": [],
+        "junit_sha256": [
+          "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+          "6c9217044b5ad00d0523d5f6ca145a840be23ab41e83a27a37a3140d2f2a1176"
+        ],
+        "test_seconds": 19.852
+      },
+      "original3": {
+        "failed": [],
+        "junit_sha256": [
+          "99247bcae547d286fcdf83768ce9bd0d5865fc13e2682509c6202ea1a5b8edd5",
+          "0726ab0a4ff89b0701f9e8b4ad68a1f29b90ebb6cf01c963505d7c36da9753bc"
+        ],
+        "test_seconds": 20.044
+      }
+    },
+    "stock": {
+      "duplicate1": {
+        "failed": [
+          "order.retry",
+          "presentation.dismissal",
+          "timer.stack",
+          "ui.retry"
+        ],
+        "junit_sha256": [
+          "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+          "0e8d0e3267818d6804e5e76cc94561da2325575944070843395b8eaa18631fb3"
+        ],
+        "test_seconds": 19.927
+      },
+      "duplicate2": {
+        "failed": [
+          "order.retry",
+          "presentation.dismissal",
+          "timer.stack",
+          "ui.retry"
+        ],
+        "junit_sha256": [
+          "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+          "c1946f547dbf4dae58cc9cbd7ee604c5643e3651b4adcf0ab88dcb7e72973bfa"
+        ],
+        "test_seconds": 19.687
+      },
+      "duplicate3": {
+        "failed": [
+          "order.retry",
+          "presentation.dismissal",
+          "timer.stack",
+          "ui.retry"
+        ],
+        "junit_sha256": [
+          "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+          "060287006876a27bafc20d8325f17f31f95d02c7cdbd82e803462b9e3f2a71a3"
+        ],
+        "test_seconds": 19.783
+      },
+      "original1": {
+        "failed": [
+          "presentation.dismissal",
+          "timer.stack"
+        ],
+        "junit_sha256": [
+          "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+          "a4c7e95282661212a4a8ea7cd0ea17a07fdaa97e1a579db4fb5f0d7e4975851b"
+        ],
+        "test_seconds": 19.688
+      },
+      "original2": {
+        "failed": [
+          "presentation.dismissal",
+          "timer.stack"
+        ],
+        "junit_sha256": [
+          "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+          "c970dfbbbfe1a37ed6a1413e8903c08f1fc77a16ee79c03623d8ca0408fbb579"
+        ],
+        "test_seconds": 19.809
+      },
+      "original3": {
+        "failed": [
+          "presentation.dismissal",
+          "timer.stack"
+        ],
+        "junit_sha256": [
+          "99247bcae547d286fcdf83768ce9bd0d5865fc13e2682509c6202ea1a5b8edd5",
+          "462138980cb9625869f7720aefc268478e0b7f17eea6a46761fd0e7d4098c015"
+        ],
+        "test_seconds": 19.613
+      }
+    }
+  },
+  "source": "8ba506b8894986ccded6513932b3f96e101f9c90",
+  "sp001": {
+    "library_sha256": "ca2df02a0844b7598420cbf2e26a5fdaf619d040cd58b6735d742937b5f1859a",
+    "module_sha256": "e92c6a2cfb75ffdb267111a1e5b67f275788baba97e3b37a4b6bde8875c71711",
+    "name": "SP-001",
+    "patch_sha256": "fb085ceebd550c893d2e294cadba95aa4f28bc2c83ad7a5915e7887571221780",
+    "recipe_sha256": "6bcec6a22bcc190213004a1d8b976b044e11fb5ca368ff1ec0f95751452017f5"
+  },
+  "sp002": {
+    "SwiftUI.swiftmodule/x86_64-apple-ios-simulator.swiftmodule": "e92c6a2cfb75ffdb267111a1e5b67f275788baba97e3b37a4b6bde8875c71711",
+    "libswiftSwiftUI.dylib": "4f0e9289f93203c37a3d9836de6a3e109379d44aa5d7ea912fa078edd820326e",
+    "patch": "1c50d14e4c993c5de0e1ef62d982b65e3f7d67acd895ee64c144833487d953d4"
+  },
+  "stock_library_sha256": "f667c8e2f2dfab592c84d8001f11f4f2089f213d5b696d78b35208a608195ccc"
+}
