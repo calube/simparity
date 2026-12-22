@@ -29,7 +29,8 @@ jobs:
             runner: ubuntu-24.04
             image: debian:13
           - backend: apple
-            runner: macos-15
+            # Use the Intel pool while arm64 capacity is constrained. Keep the v1 iOS 18 profile.
+            runner: macos-15-intel
             image: ''
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
