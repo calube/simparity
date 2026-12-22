@@ -19,14 +19,40 @@ class Reference(unittest.TestCase):
         self.assertFalse(data["all_confirmed"])
         for backend in ("apple", "linux"):
             manifest = collect.read(collect.ROOT / f"evidence/paired-v1/{backend}-run.json")
-            self.assertTrue(manifest["complete"])
-            self.assertEqual(manifest["contract"], self.reference["contract"])
-            for probe, observations in self.reference["observations"][backend].items():
-                for i, original in enumerate(observations, start=1):
-                    samples = manifest["samples"]
-                    self.assertEqual(samples[f"{i}-original"]["results"][probe], original)
-                    expected = "fail" if probe in collect.MUTATION["must_fail"] else original
-                    self.assertEqual(samples[f"{i}-duplicate"]["results"][probe], expected)
+            self.assert_manifest(manifest, backend, self.reference)
+
+    def test_paired_patch_changes_only_the_stacked_timer(self):
+        archive = collect.ROOT / "evidence/sp001-paired-v1"
+        patched = collect.read(archive / "report.json")
+        self.assertEqual(patched["contract"], self.reference["contract"])
+        self.assertEqual(patched["versions"]["apple"], self.reference["versions"]["apple"])
+        self.assertEqual(patched["versions"]["linux"]["overlay"]["name"], "SP-001")
+        expected = self.reference["observations"]["linux"].copy()
+        expected["timer.stack"] = ["pass"] * self.reference["contract"]["trials"]
+        self.assertEqual(patched["observations"]["linux"], expected)
+        self.assertEqual(patched["observations"]["apple"], self.reference["observations"]["apple"])
+        score = compare(**patched["observations"])
+        self.assertEqual(score["counts"], {"both_pass": 7})
+        for key, value in score.items():
+            self.assertEqual(patched[key], value)
+
+        for name in ("apple", "linux", "sp001"):
+            manifest = collect.read(archive / f"{name}-run.json")
+            backend = "linux" if name == "sp001" else name
+            report = self.reference if name == "linux" else patched
+            self.assert_manifest(manifest, backend, report)
+
+    def assert_manifest(self, manifest, backend, report):
+        self.assertEqual(manifest["backend"], backend)
+        self.assertTrue(manifest["complete"])
+        self.assertEqual(manifest["contract"], report["contract"])
+        samples = manifest["samples"]
+        self.assertEqual(len(samples), 6)
+        for probe, observations in report["observations"][backend].items():
+            for i, original in enumerate(observations, start=1):
+                self.assertEqual(samples[f"{i}-original"]["results"][probe], original)
+                mutated = "fail" if probe in collect.MUTATION["must_fail"] else original
+                self.assertEqual(samples[f"{i}-duplicate"]["results"][probe], mutated)
 
     def test_rejects_changed_fixture_and_false_pass(self):
         with self.assertRaisesRegex(ValueError, "contract"):

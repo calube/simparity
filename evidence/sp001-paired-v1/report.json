@@ -1,0 +1,160 @@
+{
+  "all_confirmed": true,
+  "confirmed_fraction": 1.0,
+  "contract": {
+    "device": "iPhone 15",
+    "fixtures": {
+      "duplicate": "87c03bec191ef568620bb4299975de937a28f1b86d0690dc8c7d20788d709a4c",
+      "original": "978e4893d366bf398809765f22dfbd1de04b3bbe0e1b9a91079181d39b9cfb51"
+    },
+    "lock_sha256": "27b39b7bca991429f200ba718504eea43b3d5cfb388ec73f211936a1339ca7c4",
+    "os_major": 18,
+    "schema": 1,
+    "suite_sha256": "812bed649684f2d0d62827b3d200269d33cfc4e4bbd6921347dfcb9505cd9d8b",
+    "trials": 3
+  },
+  "counts": {
+    "both_pass": 7
+  },
+  "false_pass_rate": 0.0,
+  "observations": {
+    "apple": {
+      "order.distinct": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "order.retry": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "state.reinsert": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "timer.directStack": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "timer.stack": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "timer.text": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "ui.retry": [
+        "pass",
+        "pass",
+        "pass"
+      ]
+    },
+    "linux": {
+      "order.distinct": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "order.retry": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "state.reinsert": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "timer.directStack": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "timer.stack": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "timer.text": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "ui.retry": [
+        "pass",
+        "pass",
+        "pass"
+      ]
+    }
+  },
+  "planned": 7,
+  "rows": {
+    "order.distinct": {
+      "apple": "pass",
+      "linux": "pass",
+      "result": "both_pass"
+    },
+    "order.retry": {
+      "apple": "pass",
+      "linux": "pass",
+      "result": "both_pass"
+    },
+    "state.reinsert": {
+      "apple": "pass",
+      "linux": "pass",
+      "result": "both_pass"
+    },
+    "timer.directStack": {
+      "apple": "pass",
+      "linux": "pass",
+      "result": "both_pass"
+    },
+    "timer.stack": {
+      "apple": "pass",
+      "linux": "pass",
+      "result": "both_pass"
+    },
+    "timer.text": {
+      "apple": "pass",
+      "linux": "pass",
+      "result": "both_pass"
+    },
+    "ui.retry": {
+      "apple": "pass",
+      "linux": "pass",
+      "result": "both_pass"
+    }
+  },
+  "stable_pairs": 7,
+  "versions": {
+    "apple": {
+      "architecture": "x86_64",
+      "device": "iPhone 15",
+      "runtime_build": "22G86",
+      "runtime_identifier": "com.apple.CoreSimulator.SimRuntime.iOS-18-6",
+      "runtime_version": "18.6",
+      "xcode_build": "16F6",
+      "xcode_version": "16.4"
+    },
+    "linux": {
+      "clang": "Debian clang version 21.1.8 (++20251221033036+2078da43e25a-1~exp1~20251221153213.50)",
+      "device": "iPhone 15",
+      "isim": "isim 0.36.0",
+      "os_major": 18,
+      "overlay": {
+        "library_sha256": "5ce9628ccadfab0cfe679737e9c9030ba48117e33b93a8a32e91c6e1db859a76",
+        "module_sha256": "e92c6a2cfb75ffdb267111a1e5b67f275788baba97e3b37a4b6bde8875c71711",
+        "name": "SP-001",
+        "patch_sha256": "fb085ceebd550c893d2e294cadba95aa4f28bc2c83ad7a5915e7887571221780",
+        "recipe_sha256": "6bcec6a22bcc190213004a1d8b976b044e11fb5ca368ff1ec0f95751452017f5"
+      },
+      "swift": "Swift 6.2.4"
+    }
+  }
+}

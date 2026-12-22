@@ -10,6 +10,8 @@ The long-term goal is an open-source platform where an agent can build a compati
 
 **22 December 2026.** Seven probes, three fresh trials per build, one deliberate regression. On Linux, six probes passed every time. An interpolated SwiftUI timer inside a stack stayed at zero. **Apple passed all seven probes in all three trials.** [The stock reference](evidence/paired-v1/README.md) confirms 6/7 pairs with one Linux gap and zero false passes.
 
+In a [paired follow-up](evidence/sp001-paired-v1/README.md), the isolated SP-001 SwiftUI patch restored the stacked timer and matched Apple on **7/7** probes. The stock runtime still reproduces the gap.
+
 | Behavior | Stock Linux original | Linux with duplicate-order bug | Apple original |
 | --- | ---: | ---: | --- |
 | Distinct order keys create distinct orders | 3/3 | 3/3 | 3/3 |

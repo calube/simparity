@@ -1,0 +1,132 @@
+{
+  "backend": "apple",
+  "complete": true,
+  "contract": {
+    "device": "iPhone 15",
+    "fixtures": {
+      "duplicate": "87c03bec191ef568620bb4299975de937a28f1b86d0690dc8c7d20788d709a4c",
+      "original": "978e4893d366bf398809765f22dfbd1de04b3bbe0e1b9a91079181d39b9cfb51"
+    },
+    "lock_sha256": "27b39b7bca991429f200ba718504eea43b3d5cfb388ec73f211936a1339ca7c4",
+    "os_major": 18,
+    "schema": 1,
+    "suite_sha256": "812bed649684f2d0d62827b3d200269d33cfc4e4bbd6921347dfcb9505cd9d8b",
+    "trials": 3
+  },
+  "samples": {
+    "1-duplicate": {
+      "files": {
+        "apple.json": "9cc1a94782d8bf39585fecca421645b1f395e18d6a1b83fd1ef39cd31a176074",
+        "tests.json": "cb05c6e687da49e4074aa4c5e8014446cd619332e0832ae570da47375fca0c96",
+        "xcodebuild.log": "159a58c4faa26dd5ba6c8326a13f0554e44345d7dab069c2c61598442a7ada00"
+      },
+      "id": "7aec2109-76e0-4ee9-a4a8-9db2e2c255dc",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "fail",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "pass",
+        "timer.text": "pass",
+        "ui.retry": "fail"
+      },
+      "seconds": 493.275,
+      "start": "2026-12-22T19:06:24.195899+00:00"
+    },
+    "1-original": {
+      "files": {
+        "apple.json": "c4eec21b3d2c4513c2e8672bb53047042f76e1b4157da74277926e3c31ad5f97",
+        "tests.json": "5764408bac445fdc12cff408ce4cb7331571fa0d8e3a5ac01ab349ceb0d4d679",
+        "xcodebuild.log": "d6c856280d5697d6e844f30b15d86d3aa7015f22312ab11083a3adfee9b05a93"
+      },
+      "id": "766f9a6e-30ae-4b2c-90bd-d51a641b306f",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "pass",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "pass",
+        "timer.text": "pass",
+        "ui.retry": "pass"
+      },
+      "seconds": 428.717,
+      "start": "2026-12-22T18:59:15.225960+00:00"
+    },
+    "2-duplicate": {
+      "files": {
+        "apple.json": "d353ec8d86229871a7b10f546dc0efca8c6b9f5721e4f9c61379be2b35df3081",
+        "tests.json": "ef4a5fb581af38c6439075dc1cb66c2e6f7e628abf10e296fe9a72facaaf9a11",
+        "xcodebuild.log": "e82805dae0f4bb9b8dbd4a85ea0c12998bc98c0e2cbc04069a2f908863a46570"
+      },
+      "id": "e2be12d8-e64d-4e57-ad07-3f9559ad355b",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "fail",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "pass",
+        "timer.text": "pass",
+        "ui.retry": "fail"
+      },
+      "seconds": 402.8,
+      "start": "2026-12-22T19:20:42.259184+00:00"
+    },
+    "2-original": {
+      "files": {
+        "apple.json": "1916e19e0f2d0fa997cdf67dd4205df4c61b47f814b5084efc27db162d28643b",
+        "tests.json": "ffd1490f52719a24311dbe1c224aa6306cdc6458b27c39fd601e3c479372aeba",
+        "xcodebuild.log": "acc1617356d7af35105d545a89ee8aa6e60ebef40548a4afced410220a968e69"
+      },
+      "id": "4f026a55-8b6f-4561-86f6-8ffc34a84198",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "pass",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "pass",
+        "timer.text": "pass",
+        "ui.retry": "pass"
+      },
+      "seconds": 364.306,
+      "start": "2026-12-22T19:14:37.748506+00:00"
+    },
+    "3-duplicate": {
+      "files": {
+        "apple.json": "a26eff550f3ebbeb19d71a9bbc30b6a2d2e1069466af374e44c153bbaa0fe533",
+        "tests.json": "5c4ea94ab4114942b3a91ba8b66d7f4e5ef257d57701cb9d753e4075b5a8360a",
+        "xcodebuild.log": "3a5742b1354747c60439a44d7c391e0e55f60e2792329c07db60602e85309b49"
+      },
+      "id": "bf7a0521-023c-4a0b-93ca-a12071ed12b1",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "fail",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "pass",
+        "timer.text": "pass",
+        "ui.retry": "fail"
+      },
+      "seconds": 419.942,
+      "start": "2026-12-22T19:33:22.010190+00:00"
+    },
+    "3-original": {
+      "files": {
+        "apple.json": "66cac577c1120ec2d17ef2d3dfdf23c9b4c9448ee24ea689ad4ddd9e5be6a076",
+        "tests.json": "6392539d472ed517f05aedf1d6126226d16fa80039a46d2f47d616f07dfb781f",
+        "xcodebuild.log": "10a134111cd9235f986fd666f1ef723b679c0a43c40404372b8f907c24b7243d"
+      },
+      "id": "1cc8626e-ab1d-40d7-a7a2-c27a84957336",
+      "results": {
+        "order.distinct": "pass",
+        "order.retry": "pass",
+        "state.reinsert": "pass",
+        "timer.directStack": "pass",
+        "timer.stack": "pass",
+        "timer.text": "pass",
+        "ui.retry": "pass"
+      },
+      "seconds": 356.856,
+      "start": "2026-12-22T19:27:25.128645+00:00"
+    }
+  }
+}
