@@ -166,6 +166,22 @@ class SimulatorRun(unittest.TestCase):
             self.execute()
         self.assertEqual(self.calls[-1], ["xcrun", "simctl", "delete", UDID])
 
+    def test_cold_discovery_timeout_records_diagnostics_before_device_creation(self):
+        def cold_start(args, **kwargs):
+            if args[:3] == ["xcrun", "simctl", "list"]:
+                self.assertEqual(kwargs["timeout"], 240)
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"], stderr=b"service busy")
+            return self.command(args, **kwargs)
+
+        with patch.object(subprocess, "run", side_effect=cold_start):
+            with self.assertRaisesRegex(RuntimeError, "timed out"):
+                self.execute()
+        diagnosis = json.loads((self.output / "discovery.json").read_text())
+        self.assertGreaterEqual(diagnosis["seconds"], 0)
+        self.assertEqual(diagnosis["stderr_bytes"], 12)
+        self.assertFalse(any("create" in args for args in self.calls))
+        self.assertFalse((self.output / "tests.json").exists())
+
     def test_missing_runtime_has_no_fallback_to_another_major(self):
         self.catalog = {"runtimes": [runtime("26.0")]}
         with self.assertRaisesRegex(RuntimeError, "No available"):
