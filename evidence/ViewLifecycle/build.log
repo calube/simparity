@@ -1,0 +1,3 @@
+isim build: ViewLifecycle: application -> build/ViewLifecycle.app
+isim build: asset symbols: 1 colors, 0 images -> GeneratedAssetSymbols.swift
+isim build: done: <checkout>/build/ViewLifecycle.app

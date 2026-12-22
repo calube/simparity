@@ -1,0 +1,3 @@
+{"tap":"submit","expect":{"status":"No reply yet","orders":"Orders: 1"}}
+{"tap":"submit","expect":{"status":"Order confirmed","attempts":"Attempts: 2","orders":"Orders: 1"}}
+{"quit":true}

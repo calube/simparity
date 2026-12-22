@@ -1,0 +1,12 @@
+  platform iossimulator
+       sdk n/a
+     minos 17.0
+	/System/Library/Frameworks/Foundation.framework/Foundation (compatibility version 0.0.0, current version 0.0.0)
+	/System/Library/Frameworks/UIKit.framework/UIKit (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 1.0.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1.0.0)
+	/usr/lib/swift/libswiftSwiftUI.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/swift/libswiftCore.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/swift/libswiftFoundation.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/swift/libswiftUIKit.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/swift/libswiftDeveloperToolsSupport.dylib (compatibility version 0.0.0, current version 0.0.0)

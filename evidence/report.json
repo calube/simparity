@@ -1,0 +1,80 @@
+{
+  "host": "Linux x86_64",
+  "backend": "isim 0.36.0",
+  "profile": "iphone15 / 18",
+  "apple_simulator": "unverified",
+  "toolchain_lock_sha256": "27b39b7bca991429f200ba718504eea43b3d5cfb388ec73f211936a1339ca7c4",
+  "outcome": "baseline passed and injected defect detected",
+  "baseline": {
+    "input_sha256": "c6a0940a0ba684ffbe645f67102d56c5262c47f5e0ee92bef3ce42353cd1a6f7",
+    "seconds": {
+      "build": 3.564,
+      "binary": 0.09,
+      "run": 2.115,
+      "test": 2.78
+    },
+    "binary_sha256": "0f224ca5e9a078243ad0aed55f257406249fd74c716bbed1ef1eb40596b8d596",
+    "states": [
+      {
+        "status": "Your order",
+        "attempts": "Attempts: 0",
+        "orders": "Orders: 0"
+      },
+      {
+        "status": "No reply yet",
+        "attempts": "Attempts: 1",
+        "orders": "Orders: 1"
+      },
+      {
+        "status": "Order confirmed",
+        "attempts": "Attempts: 2",
+        "orders": "Orders: 1",
+        "receipt": "104"
+      }
+    ],
+    "test_exit": 0,
+    "tests": {
+      "testDifferentOrdersAreNotCollapsed": "passed",
+      "testLostResponseAndRetry": "passed",
+      "testRetryKeepsOneOrder": "passed"
+    }
+  },
+  "duplicate": {
+    "change": [
+      "cafe.place(key: orderKey)",
+      "cafe.place(key: orderKey + attempts)"
+    ],
+    "input_sha256": "c25659882256c3147559038c144cef1f96fd71ad036b4771dfd2fa9df9a1049c",
+    "seconds": {
+      "build": 0.562,
+      "binary": 0.103,
+      "run": 2.146,
+      "test": 2.685
+    },
+    "binary_sha256": "04e2d4074cc7950e8ac12d1961066dbd290a4c018f24656ae31d4ca967b44670",
+    "states": [
+      {
+        "status": "Your order",
+        "attempts": "Attempts: 0",
+        "orders": "Orders: 0"
+      },
+      {
+        "status": "No reply yet",
+        "attempts": "Attempts: 1",
+        "orders": "Orders: 1"
+      },
+      {
+        "status": "Order confirmed",
+        "attempts": "Attempts: 2",
+        "orders": "Orders: 2",
+        "receipt": "105"
+      }
+    ],
+    "test_exit": 65,
+    "tests": {
+      "testDifferentOrdersAreNotCollapsed": "passed",
+      "testLostResponseAndRetry": "failed",
+      "testRetryKeepsOneOrder": "failed"
+    }
+  }
+}

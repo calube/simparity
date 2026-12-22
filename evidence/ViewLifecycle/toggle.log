@@ -1,0 +1,9 @@
+2026-12-22 08:09:21.743 ViewLifecycle[10:c29400] isim: launching ViewLifecycle (net.oleb.ViewLifecycle) on iPhone 15
+2026-12-22 08:09:21.743 ViewLifecycle[10:c29400] isim: launch screen: UILaunchScreen (empty)
+2026-12-22 08:09:21.743 ViewLifecycle[10:c29400] isim: launch screen skipped
+2026-12-22 08:09:21.744 ViewLifecycle[10:c29400] isim: scenes: isim-1F3B2E41 (0..393)
+2026-12-22 14:09:22 +0000 on: onAppear
+2026-12-22 14:09:22 +0000 on: onDisappear
+2026-12-22 14:09:22 +0000 off: onAppear
+isim host: screenshot ../off.png (786x1704 px): no error has occurred
+2026-12-22 08:09:23.517 ViewLifecycle[10:c29400] isim: application terminated

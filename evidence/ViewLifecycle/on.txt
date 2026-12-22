@@ -1,0 +1,163 @@
+UIWindow (0 0; 393 x 852)
+  _TtC7SwiftUI12_SUIHostView (0 0; 393 x 852)
+    _TtC7SwiftUI16_SUINavStackView (0 0; 393 x 852)
+      _TtC7SwiftUI16_PassthroughView (0 0; 393 x 852) hidden
+        _TtC7SwiftUI14_SUIListScroll (0 103; 393 x 749) text=offset -0, content 393 x 956, inset bottom 34
+          UIView (20 45; 353 x 176)
+            _TtC7SwiftUI11_SUIListRow (0 0; 353 x 44)
+              UIImageView (320 13.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11.5; 50 x 21)
+                _TtC7SwiftUI11_SUIControl (0 0; 50 x 21)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 50 x 21)
+                    UILabel (0 0; 50 x 21) text=if/else
+            _TtC7SwiftUI11_SUIListRow (0 44; 353 x 44)
+              UIImageView (320 13.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11.5; 52 x 21)
+                _TtC7SwiftUI11_SUIControl (0 0; 52 x 21)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 52 x 21)
+                    UILabel (0 0; 52 x 21) text=switch
+            _TtC7SwiftUI11_SUIListRow (0 88; 353 x 44)
+              UIImageView (320 13.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11.5; 44 x 21)
+                _TtC7SwiftUI11_SUIControl (0 0; 44 x 21)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 44 x 21)
+                    UILabel (0 0; 44 x 21) text=.id(_:)
+            _TtC7SwiftUI11_SUIListRow (0 132; 353 x 44)
+              UIImageView (320 13.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11.5; 91 x 21)
+                _TtC7SwiftUI11_SUIControl (0 0; 91 x 21)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 91 x 21)
+                    UILabel (0 0; 91 x 21) text=.opacity(_:)
+            UIView (20 43.6667; 333 x 0.333333)
+            UIView (20 87.6667; 333 x 0.333333)
+            UIView (20 131.667; 333 x 0.333333)
+          UIView (20 266; 353 x 130)
+            _TtC7SwiftUI11_SUIListRow (0 0; 353 x 44)
+              UIImageView (320 13.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11.5; 242 x 21)
+                _TtC7SwiftUI11_SUIControl (0 0; 242 x 21)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 242 x 21)
+                    UILabel (0 0; 242 x 21) text=ScrollView with static content
+            _TtC7SwiftUI11_SUIListRow (0 44; 353 x 86)
+              UIImageView (320 34.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11; 266 x 64)
+                _TtC7SwiftUI11_SUIControl (0 0; 266 x 64)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 266 x 64)
+                    UILabel (0 0; 266 x 21) text=ScrollView with dynamic content
+                    UILabel (0 25; 241 x 39) text=A VStack with dynamic content, embedded in a ScrollView.
+            UIView (20 43.6667; 333 x 0.333333)
+          UIView (20 441; 353 x 130)
+            _TtC7SwiftUI11_SUIListRow (0 0; 353 x 44)
+              UIImageView (320 13.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11.5; 208 x 21)
+                _TtC7SwiftUI11_SUIControl (0 0; 208 x 21)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 208 x 21)
+                    UILabel (0 0; 208 x 21) text=List with dynamic content
+            _TtC7SwiftUI11_SUIListRow (0 44; 353 x 86)
+              UIImageView (320 34.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11; 293 x 64)
+                _TtC7SwiftUI11_SUIControl (0 0; 293 x 64)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 293 x 64)
+                    UILabel (0 0; 184 x 21) text=List with static content
+                    UILabel (0 25; 293 x 39) text=A List with a bunch of hardcoded child views, not using ForEach.
+            UIView (20 43.6667; 333 x 0.333333)
+          UIView (20 616; 353 x 88)
+            _TtC7SwiftUI11_SUIListRow (0 0; 353 x 44)
+              UIImageView (320 13.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11.5; 97 x 21)
+                _TtC7SwiftUI11_SUIControl (0 0; 97 x 21)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 97 x 21)
+                    UILabel (0 0; 97 x 21) text=LazyVStack
+            _TtC7SwiftUI11_SUIListRow (0 44; 353 x 44)
+              UIImageView (320 13.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11.5; 84 x 21)
+                _TtC7SwiftUI11_SUIControl (0 0; 84 x 21)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 84 x 21)
+                    UILabel (0 0; 84 x 21) text=LazyVGrid
+            UIView (20 43.6667; 333 x 0.333333)
+          UIView (20 749; 353 x 172)
+            _TtC7SwiftUI11_SUIListRow (0 0; 353 x 86)
+              UIImageView (320 34.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11; 279 x 64)
+                _TtC7SwiftUI11_SUIControl (0 0; 279 x 64)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 279 x 64)
+                    UILabel (0 0; 132 x 21) text=NavigationStack
+                    UILabel (0 25; 279 x 39) text=A NavigationStack with infinite levels of drill-down.
+            _TtC7SwiftUI11_SUIListRow (0 86; 353 x 86)
+              UIImageView (320 34.5; 17 x 17)
+              _TtC7SwiftUI16_PassthroughView (20 11; 284 x 64)
+                _TtC7SwiftUI11_SUIControl (0 0; 284 x 64)
+                  _TtC7SwiftUI16_PassthroughView (0 0; 284 x 64)
+                    UILabel (0 0; 70 x 21) text=TabView
+                    UILabel (0 25; 284 x 39) text=TabView with multiple tabs, each with static content.
+            UIView (20 85.6667; 333 x 0.333333)
+          UILabel (40 22; 91 x 16) text=SIMPLE VIEWS
+          UILabel (40 243; 81 x 16) text=SCROLLVIEW
+          UILabel (40 418; 26 x 16) text=LIST
+          UILabel (40 593; 119 x 16) text=LAZY CONTAINERS
+          UILabel (40 726; 164 x 16) text=NAVIGATION CONTAINERS
+      _TtC7SwiftUI16_PassthroughView (0 0; 393 x 852)
+        _TtC7SwiftUI16_PassthroughView (0 306.5; 393 x 308)
+          _TtC7SwiftUI16_PassthroughView (16 16; 361 x 276)
+            _TtC7SwiftUI16_PassthroughView (0 0; 361 x 31)
+              UILabel (0 5; 104 x 21) text=if/else toggle
+              _TtC7SwiftUI16_PassthroughView (112 15.5; 190 x 0)
+              _TtC7SwiftUI10_SUISwitch (310 0; 51 x 31) text=on
+            _TtC7SwiftUI16_PassthroughView (0 39; 361 x 149)
+              UIView (0 0; 361 x 149)
+              _TtC7SwiftUI16_PassthroughView (0 0; 361 x 149)
+                _TtC7SwiftUI16_PassthroughView (74 0; 213 x 149)
+                  _TtC7SwiftUI16_PassthroughView (16 16; 181 x 117)
+                    UILabel (78.5 0; 24 x 25) text=on
+                    _TtC7SwiftUI16_PassthroughView (0 41; 181 x 76)
+                      _TtC7SwiftUI16_PassthroughView (0 0; 181 x 20)
+                        _TtC7SwiftUI16_PassthroughView (0 0; 53 x 20)
+                          UILabel (0 0; 53 x 20) text=@State
+                        _TtC7SwiftUI16_PassthroughView (112 0; 69 x 20)
+                          UILabel (0 0; 69 x 20) text=0:00 ago
+                      _TtC7SwiftUI16_PassthroughView (0 28; 181 x 20)
+                        UILabel (0 0; 74 x 20) text=onAppear
+                        UILabel (112 0; 69 x 20) text=0:00 ago
+                      _TtC7SwiftUI16_PassthroughView (0 56; 181 x 20)
+                        UILabel (0 0; 96 x 20) text=onDisappear
+                        UILabel (112 0; 42 x 20) text=never
+            _TtC7SwiftUI16_PassthroughView (0 196; 361 x 80)
+              _TtC7SwiftUI13_SUIRichLabel (0 0; 341 x 80) text=Toggling the switch toggles between the true and false branches of an if/else statement. Observe that the view is destroyed on every toggle.
+                UILabel (0 0; 66 x 20) text=Toggling
+                UILabel (71 0; 23 x 20) text=the
+                UILabel (99 0; 48 x 20) text=switch
+                UILabel (152 0; 56 x 20) text=toggles
+                UILabel (213 0; 64 x 20) text=between
+                UILabel (282 0; 23 x 20) text=the
+                UILabel (310 0; 29 x 20) text=true
+                UILabel (0 20; 28 x 20) text=and
+                UILabel (33 20; 36 x 20) text=false
+                UILabel (74 20; 69 x 20) text=branches
+                UILabel (148 20; 16 x 20) text=of
+                UILabel (169 20; 18 x 20) text=an
+                UIView (190 20; 24 x 20)
+                UILabel (192 20; 20 x 20) text=if
+                UILabel (212 20; 6 x 20) text=/
+                UIView (216 20; 44 x 20)
+                UILabel (218 20; 40 x 20) text=else
+                UILabel (263 20; 78 x 20) text=statement.
+                UILabel (0 40; 63 x 20) text=Observe
+                UILabel (68 40; 28 x 20) text=that
+                UILabel (101 40; 23 x 20) text=the
+                UILabel (129 40; 35 x 20) text=view
+                UILabel (169 40; 12 x 20) text=is
+                UILabel (186 40; 75 x 20) text=destroyed
+                UILabel (266 40; 19 x 20) text=on
+                UILabel (290 40; 42 x 20) text=every
+                UILabel (0 60; 53 x 20) text=toggle.
+      _TtC7SwiftUI10_SUINavBar (0 0; 393 x 103)
+        _TtC7SwiftUI16_SUIEdgeFadeView (0 0; 393 x 103) hidden
+        UILabel (100 59; 193 x 44) text=if/else
+        UILabel (0 0; 0 x 0) hidden id=isim-nav-inline-subtitle
+        UIView (0 102.5; 393 x 0.5) hidden
+        _TtC7SwiftUI11_SUIControl (8 59; 69 x 44) id=isim-nav-back
+          _TtC7SwiftUI13_SUIGlassView (0 0; 0 x 0) hidden
+          UIImageView (0 10.5; 23 x 23)
+          UILabel (29 11.5; 40 x 21) text=Back
+        _TtC7SwiftUI11_SUIControl (0 0; 0 x 0) hidden id=isim-nav-title-menu
+          UIImageView (0 0; 0 x 0)

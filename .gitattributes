@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+# Preserve exact bytes used by the evidence hashes.
+evidence/** -text

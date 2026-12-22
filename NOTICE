@@ -1,0 +1,16 @@
+SimParity
+Copyright 2026 SimParity contributors
+
+SimParity's original source and documentation are licensed under the Apache
+License, Version 2.0. See LICENSE.
+
+The Xcode project skeletons were generated with isim 0.36.0 by Kevin Oliveira.
+The active project adds SwiftUI fixtures, XCTest probes and a shared scheme.
+See notices/isim-NOTICE.txt and notices/isim-LICENSE.txt for attribution.
+
+ViewLifecycle captures and logs document an experiment with Ole Begemann's
+SwiftUI View Lifecycle project. See notices/ViewLifecycle-MIT.md.
+
+No toolchain or Apple runtime binaries are included. Downloaded tools and
+external projects retain their respective licenses. SimParity is independent
+of Apple and of the isim project.

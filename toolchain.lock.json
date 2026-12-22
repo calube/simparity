@@ -1,0 +1,42 @@
+{
+  "isim.tar.gz": [
+    "d8c53a24daa9eddbad0bc8e51efe93d3854c9f2d868f3d7f452102aa34746520",
+    "https://github.com/kolabs-dev/isim/releases/download/v0.36.0/isim-0.36.0-linux-x86_64.tar.gz"
+  ],
+  "swift.tar.gz": [
+    "43b7fbd1e347c6367e51520a7f86675f4095f19953bd10d44e34d21b220b55da",
+    "https://download.swift.org/swift-6.2.4-release/debian12/swift-6.2.4-RELEASE/swift-6.2.4-RELEASE-debian12.tar.gz"
+  ],
+  "clang-21.deb": [
+    "b29399ec1bcbda6ad6760ddb10291a21fc442d3e426193c7e83d58e2ed5021a2",
+    "https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-21/clang-21_21.1.8~++20251221033036+2078da43e25a-1~exp1~20251221153213.50_amd64.deb"
+  ],
+  "libclang-common-21-dev.deb": [
+    "4b55c0733a1d0389ccb05ec8d5b64a901af0ddf035fca68ddc0c79a499872403",
+    "https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-21/libclang-common-21-dev_21.1.8~++20251221033036+2078da43e25a-1~exp1~20251221153213.50_amd64.deb"
+  ],
+  "libclang-cpp21.deb": [
+    "f17f302cd393d15f513a16555a6a209f8e5db80a56a1924063190f684ba8d0a4",
+    "https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-21/libclang-cpp21_21.1.8~++20251221033036+2078da43e25a-1~exp1~20251221153213.50_amd64.deb"
+  ],
+  "libclang1-21.deb": [
+    "b26441972de447989809ac65d6f12cbd6fcf6019e0708b63fb7b9eee447d95f4",
+    "https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-21/libclang1-21_21.1.8~++20251221033036+2078da43e25a-1~exp1~20251221153213.50_amd64.deb"
+  ],
+  "libllvm21.deb": [
+    "991d8f67b8414d7bcab70832538ef3def6a3a6eecdc4261d173009b516a0ab18",
+    "https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-21/libllvm21_21.1.8~++20251221033036+2078da43e25a-1~exp1~20251221153213.50_amd64.deb"
+  ],
+  "lld-21.deb": [
+    "c42923fb123075c24910c4deb55aa6b90e002bf0c7b9b84f043ca937aed04c7e",
+    "https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-21/lld-21_21.1.8~++20251221033036+2078da43e25a-1~exp1~20251221153213.50_amd64.deb"
+  ],
+  "llvm-21.deb": [
+    "f3957312975b8f4247ac29c146d1ea39a13b555845a709f70eb5d6dafefdb5d3",
+    "https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-21/llvm-21_21.1.8~++20251221033036+2078da43e25a-1~exp1~20251221153213.50_amd64.deb"
+  ],
+  "llvm-21-linker-tools.deb": [
+    "be09405c26751130d6713d8a309eae0e784bf5973c10eb0bfe732d92c56bebdd",
+    "https://apt.llvm.org/trixie/pool/main/l/llvm-toolchain-21/llvm-21-linker-tools_21.1.8~++20251221033036+2078da43e25a-1~exp1~20251221153213.50_amd64.deb"
+  ]
+}
