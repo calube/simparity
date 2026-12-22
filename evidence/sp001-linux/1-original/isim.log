@@ -1,0 +1,71 @@
+isim build: Countertop: application -> build/Countertop.app
+isim build: asset symbols: 1 colors, 0 images -> GeneratedAssetSymbols.swift (with UIKit / SwiftUI extensions)
+isim build: CountertopTests: unit-test -> build/CountertopTests.xctest
+isim test: CountertopTests: running CountertopTests.xctest in Countertop.app (Debug)
+2026-12-22 11:37:33.516 Countertop[184:22d400] isim: launching Countertop (io.example.Countertop) on iPhone 15
+2026-12-22 11:37:33.517 Countertop[184:22d400] isim: launch screen: UILaunchScreen (empty)
+2026-12-22 11:37:33.518 Countertop[184:22d400] isim: scenes: isim-28620E4D (0..393)
+Test Suite 'All tests' started at 2026-12-22 11:37:33.722
+Test Suite 'CountertopTests.xctest' started at 2026-12-22 11:37:33.722
+Test Suite 'CountertopTests' started at 2026-12-22 11:37:33.722
+Test Case '-[CountertopTests.CountertopTests testDifferentOrdersAreNotCollapsed]' started.
+Test Case '-[CountertopTests.CountertopTests testDifferentOrdersAreNotCollapsed]' passed (0.000 seconds).
+Test Case '-[CountertopTests.CountertopTests testLostResponseAndRetry]' started.
+Test Case '-[CountertopTests.CountertopTests testLostResponseAndRetry]' passed (0.000 seconds).
+Test Suite 'CountertopTests' passed at 2026-12-22 11:37:33.722.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'CountertopTests.xctest' passed at 2026-12-22 11:37:33.722.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'All tests' passed at 2026-12-22 11:37:33.722.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+isim build: CountertopUITests: ui-testing -> build/CountertopUITests.xctest
+isim test: CountertopUITests: running CountertopUITests.xctest in the xctest runner (Debug)
+Test Suite 'All tests' started at 2026-12-22 11:37:34.122
+Test Suite 'CountertopUITests.xctest' started at 2026-12-22 11:37:34.123
+Test Suite 'CountertopUITests' started at 2026-12-22 11:37:34.123
+Test Case '-[CountertopUITests.CountertopUITests testConditionalStateResets]' started.
+2026-12-22 11:37:34.169 Countertop[273:c9c400] isim: launching Countertop (io.example.Countertop) on iPhone 15
+2026-12-22 11:37:34.169 Countertop[273:c9c400] isim: launch screen: UILaunchScreen (empty)
+2026-12-22 11:37:34.170 Countertop[273:c9c400] isim: scenes: isim-5149D0D6 (0..393)
+2026-12-22 11:37:34.638 Countertop[273:c9c400] isim: launch screen hidden
+Test Case '-[CountertopUITests.CountertopUITests testConditionalStateResets]' passed (1.121 seconds).
+Test Case '-[CountertopUITests.CountertopUITests testDirectTimerInStack]' started.
+2026-12-22 11:37:35.248 Countertop[273:c9c400] isim: application terminated
+2026-12-22 11:37:35.380 Countertop[284:1be400] isim: launching Countertop (io.example.Countertop) on iPhone 15
+2026-12-22 11:37:35.381 Countertop[284:1be400] isim: launch screen: UILaunchScreen (empty)
+2026-12-22 11:37:35.382 Countertop[284:1be400] isim: scenes: isim-38F9D9E8 (0..393)
+2026-12-22 11:37:35.840 Countertop[284:1be400] isim: launch screen hidden
+timer.sample direct=true inStack=true before=[0:00] after=[0:04]
+Test Case '-[CountertopUITests.CountertopUITests testDirectTimerInStack]' passed (4.434 seconds).
+Test Case '-[CountertopUITests.CountertopUITests testRetryKeepsOneOrder]' started.
+2026-12-22 11:37:39.678 Countertop[284:1be400] isim: application terminated
+2026-12-22 11:37:39.757 Countertop[295:42b400] isim: launching Countertop (io.example.Countertop) on iPhone 15
+2026-12-22 11:37:39.757 Countertop[295:42b400] isim: launch screen: UILaunchScreen (empty)
+2026-12-22 11:37:39.758 Countertop[295:42b400] isim: scenes: isim-0C168E72 (0..393)
+2026-12-22 11:37:40.225 Countertop[295:42b400] isim: launch screen hidden
+Test Case '-[CountertopUITests.CountertopUITests testRetryKeepsOneOrder]' passed (1.030 seconds).
+Test Case '-[CountertopUITests.CountertopUITests testTimerAdvances]' started.
+2026-12-22 11:37:40.708 Countertop[295:42b400] isim: application terminated
+2026-12-22 11:37:40.770 Countertop[342:3d6400] isim: launching Countertop (io.example.Countertop) on iPhone 15
+2026-12-22 11:37:40.770 Countertop[342:3d6400] isim: launch screen: UILaunchScreen (empty)
+2026-12-22 11:37:40.771 Countertop[342:3d6400] isim: scenes: isim-190F17D7 (0..393)
+2026-12-22 11:37:41.242 Countertop[342:3d6400] isim: launch screen hidden
+timer.sample direct=false inStack=false before=[0:00 ago] after=[0:04 ago]
+Test Case '-[CountertopUITests.CountertopUITests testTimerAdvances]' passed (4.370 seconds).
+Test Case '-[CountertopUITests.CountertopUITests testTimerInStack]' started.
+2026-12-22 11:37:45.081 Countertop[342:3d6400] isim: application terminated
+2026-12-22 11:37:45.209 Countertop[353:d24400] isim: launching Countertop (io.example.Countertop) on iPhone 15
+2026-12-22 11:37:45.209 Countertop[353:d24400] isim: launch screen: UILaunchScreen (empty)
+2026-12-22 11:37:45.210 Countertop[353:d24400] isim: scenes: isim-90DCBCD9 (0..393)
+2026-12-22 11:37:45.671 Countertop[353:d24400] isim: launch screen hidden
+timer.sample direct=false inStack=true before=[0:00 ago] after=[0:04 ago]
+Test Case '-[CountertopUITests.CountertopUITests testTimerInStack]' passed (4.439 seconds).
+Test Suite 'CountertopUITests' passed at 2026-12-22 11:37:49.516.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 15.393 (15.394) seconds
+Test Suite 'CountertopUITests.xctest' passed at 2026-12-22 11:37:49.516.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 15.393 (15.394) seconds
+Test Suite 'All tests' passed at 2026-12-22 11:37:49.516.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 15.393 (15.394) seconds
+2026-12-22 11:37:49.524 Countertop[353:d24400] isim: application terminated
+
+** TEST SUCCEEDED **

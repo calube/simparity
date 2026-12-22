@@ -1,0 +1,58 @@
+--- a/isim/swift/overlays/SwiftUI/Text+Formatting.swift
++++ b/isim/swift/overlays/SwiftUI/Text+Formatting.swift
+@@ -182,4 +182,9 @@
+ extension LocalizedStringKey.StringInterpolation {
+     public mutating func appendInterpolation(_ date: Date, style: Text.DateStyle) {
++        if style.id >= 2 {
++            liveDates[arguments.count] = .init(date: date, style: style)
++            key += "%@"; arguments.append("")
++            return
++        }
+         let s = MainActor.assumeIsolated { _dateText(date, style, now: Date()) }
+         key += "%@"; arguments.append(s)
+@@ -343,5 +348,8 @@
+         }
+     }
+-    var _hasLive: Bool { _x.live?.ticks == true || (_x.parts?.contains { $0._hasLive } ?? false) }
++    var _hasLive: Bool {
++        if case .localized(let key, _, _) = storage, !key.liveDates.isEmpty { return true }
++        return _x.live?.ticks == true || (_x.parts?.contains { $0._hasLive } ?? false)
++    }
+ }
+
+--- a/isim/swift/overlays/SwiftUI/Views.swift
++++ b/isim/swift/overlays/SwiftUI/Views.swift
+@@ -300,9 +300,19 @@
+     let key: String
+     let arguments: [String]
++    struct LiveDate: Sendable, Equatable {
++        let date: Date
++        let style: Text.DateStyle
++    }
++    private(set) var liveDates: [Int: LiveDate] = [:]
+     public init(_ value: String) { key = value; arguments = [] }
+     public init(stringLiteral value: String) { key = value; arguments = [] }
+-    public init(stringInterpolation: StringInterpolation) { key = stringInterpolation.key; arguments = stringInterpolation.arguments }
++    public init(stringInterpolation: StringInterpolation) {
++        key = stringInterpolation.key
++        arguments = stringInterpolation.arguments
++        liveDates = stringInterpolation.liveDates
++    }
+     public struct StringInterpolation: StringInterpolationProtocol {
+         var key = "", arguments: [String] = []
++        var liveDates: [Int: LiveDate] = [:]
+         public init(literalCapacity: Int, interpolationCount: Int) {}
+         public mutating func appendLiteral(_ s: String) { key += s.replacingOccurrences(of: "%", with: "%%") }
+@@ -313,5 +323,11 @@
+     func resolved(_ bundle: Bundle? = nil, table: String? = nil) -> String {
+         let format = (bundle ?? .main).localizedString(forKey: key, value: nil, table: table)
+-        return arguments.isEmpty ? format : _format(format, arguments)
++        if liveDates.isEmpty { return arguments.isEmpty ? format : _format(format, arguments) }
++        var values = arguments
++        let now = Date()
++        for (index, item) in liveDates {
++            values[index] = MainActor.assumeIsolated { _dateText(item.date, item.style, now: now) }
++        }
++        return _format(format, values)
+     }
+ }

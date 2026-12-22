@@ -1,0 +1,15 @@
+{
+  "device": "iPhone 15",
+  "os_major": 18,
+  "overlay": {
+    "name": "SP-001",
+    "library_sha256": "46de2c1578beed958cb3c5b67862342c098f07ea2c05b14aea4c609eb668bbe2",
+    "module_sha256": "e92c6a2cfb75ffdb267111a1e5b67f275788baba97e3b37a4b6bde8875c71711",
+    "recipe_sha256": "6bcec6a22bcc190213004a1d8b976b044e11fb5ca368ff1ec0f95751452017f5",
+    "patch_sha256": "fb085ceebd550c893d2e294cadba95aa4f28bc2c83ad7a5915e7887571221780"
+  },
+  "isim": "isim 0.36.0",
+  "swift": "Swift 6.2.4",
+  "clang": "Debian clang version 21.1.8 (++20251221033036+2078da43e25a-1~exp1~20251221153213.50)",
+  "test_exit": 65
+}

@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
+from . import overlay
+
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / ".tools"
 
@@ -38,13 +40,14 @@ def parse_results(directory: Path):
     return results, messages
 
 
-def run(project: Path, output: Path, device: str, os_major: int):
+def run(project: Path, output: Path, device: str, os_major: int, *, sp001=False):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Use x86_64 Linux for the isim backend.")
     if device != "iPhone 15":
         raise RuntimeError("Add an explicit isim device mapping to change the profile.")
     llvm = TOOLS / "llvm/usr/lib/llvm-21/bin"
-    isim = TOOLS / "isim/bin/isim"
+    runtime = overlay.RUNTIME if sp001 else TOOLS
+    isim = runtime / "isim/bin/isim"
     if not isim.is_file():
         raise RuntimeError("Run python3 setup.py before collecting Linux results.")
     env = {k: v for k, v in os.environ.items() if not k.startswith("ISIM_")}
@@ -52,6 +55,8 @@ def run(project: Path, output: Path, device: str, os_major: int):
                LD_LIBRARY_PATH=str(TOOLS / "llvm/usr/lib/x86_64-linux-gnu"),
                ISIM_SWIFT_TOOLCHAIN=str(TOOLS / "swift"), ISIM_TEST_TIMEOUT="140")
     meta = {"device": device, "os_major": os_major}
+    if sp001:
+        meta["overlay"] = overlay.verify(runtime)
     for key, command in [("isim", [isim, "version"]), ("swift", [isim, "toolchain", "status"]),
                          ("clang", [llvm / "clang", "--version"])]:
         version = subprocess.check_output(command, env=env, timeout=20, text=True)

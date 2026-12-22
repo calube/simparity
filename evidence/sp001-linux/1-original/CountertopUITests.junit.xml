@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="CountertopUITests.xctest" tests="5" failures="0" skipped="0" time="15.394">
+  <testsuite name="CountertopUITests" tests="5" failures="0" skipped="0" time="15.394">
+    <testcase classname="CountertopUITests.CountertopUITests" name="testConditionalStateResets" time="1.121"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testDirectTimerInStack" time="4.434"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testRetryKeepsOneOrder" time="1.030"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testTimerAdvances" time="4.370"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testTimerInStack" time="4.439"/>
+  </testsuite>
+</testsuites>

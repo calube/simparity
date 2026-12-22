@@ -48,11 +48,12 @@ def compare(linux, apple):
     }
 
 
-def report(linux_path, apple_path):
+def report(linux_path, apple_path, *, sp001=False):
+    require(not sp001 or linux_path is not None, "SP-001 requires Linux evidence")
     observations, versions = {}, {}
     for backend, path in [("linux", linux_path), ("apple", apple_path)]:
         if path is not None:
-            observations[backend], versions[backend] = load(path, backend)
+            observations[backend], versions[backend] = load(path, backend, sp001=sp001 and backend == "linux")
     result = compare(observations.get("linux"), observations.get("apple"))
     return {**result, "versions": versions, "contract": contract(), "observations": observations}
 
@@ -68,6 +69,8 @@ def markdown(data):
         f"False pass rate **{display(data['false_pass_rate'])}**", "",
         "| Probe | Linux | Apple | Classification |", "| --- | --- | --- | --- |",
     ]
+    if data.get("versions", {}).get("linux", {}).get("overlay"):
+        lines.insert(2, "**Linux runtime** · isim 0.36.0 with the SP-001 SwiftUI patch  ")
     for key, row in data["rows"].items():
         lines.append(f"| `{key}` | {row['linux']} | {row['apple']} | {row['result']} |")
     return "\n".join(lines) + "\n"

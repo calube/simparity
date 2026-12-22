@@ -19,17 +19,19 @@ def main():
     compare.add_argument("--linux", type=Path)
     compare.add_argument("--apple", type=Path)
     compare.add_argument("--out", type=Path, required=True)
+    for command in (run, compare):
+        command.add_argument("--sp001", action="store_true", help="Require the patched Linux runtime")
     args = parser.parse_args()
     try:
         if args.action == "run":
-            collect(args.backend, args.out)
-            observations, _ = load(args.out, args.backend)
+            collect(args.backend, args.out, sp001=args.sp001)
+            observations, _ = load(args.out, args.backend, sp001=args.sp001)
             for key, values in observations.items():
                 print(key, *values)
             print("Evidence collected. Cross-platform comparison still required.")
             return 0
         args.out.mkdir(parents=True, exist_ok=False)
-        data = report(args.linux, args.apple)
+        data = report(args.linux, args.apple, sp001=args.sp001)
         write(args.out / "report.json", data)
         summary = markdown(data)
         (args.out / "summary.md").write_text(summary)
