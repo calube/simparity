@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "device": "iPhone 15",
+  "os_major": 18,
+  "trials": 3,
+  "probes": {
+    "order.distinct": "testDifferentOrdersAreNotCollapsed",
+    "order.retry": "testLostResponseAndRetry",
+    "ui.retry": "testRetryKeepsOneOrder",
+    "state.reinsert": "testConditionalStateResets",
+    "timer.text": "testTimerAdvances",
+    "timer.stack": "testTimerInStack",
+    "timer.directStack": "testDirectTimerInStack"
+  },
+  "mutation": {
+    "file": "Countertop/Checkout.swift",
+    "before": "cafe.place(key: orderKey)",
+    "after": "cafe.place(key: orderKey + attempts)",
+    "must_fail": ["order.retry", "ui.retry"],
+    "message": "retry.orderCount"
+  }
+}

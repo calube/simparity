@@ -1,0 +1,7 @@
+2026-12-22 08:24:41.367 Countertop[13:39400] isim: launching Countertop (io.example.Countertop) on iPhone 15
+2026-12-22 08:24:41.368 Countertop[13:39400] isim: launch screen: UILaunchScreen (empty)
+2026-12-22 08:24:41.369 Countertop[13:39400] isim: scenes: isim-DC584E2F (0..393)
+2026-12-22 08:24:41.836 Countertop[13:39400] isim: launch screen hidden
+isim host: screenshot early.png (786x1704 px): no error has occurred
+isim host: screenshot late.png (786x1704 px): no error has occurred
+2026-12-22 08:24:46.518 Countertop[13:39400] isim: application terminated

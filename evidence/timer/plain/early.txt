@@ -1,0 +1,4 @@
+__IsimLaunchWindow (0 0; 393 x 852) hidden alpha<1 id=launch-screen
+UIWindow (0 0; 393 x 852)
+  _TtC7SwiftUI12_SUIHostView (0 0; 393 x 852)
+    UILabel (162 428; 69 x 21) id=elapsed text=0:01 ago
