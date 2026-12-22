@@ -8,9 +8,10 @@ from simparity.compare import compare, validate_stock
 class Reference(unittest.TestCase):
     def setUp(self):
         self.reference = collect.read(collect.ROOT / "evidence/paired-v1/report.json")
+        self.stock = collect.ROOT / "evidence/linux-v1"
 
     def test_archived_reference_reproduces_score(self):
-        validate_stock(self.reference)
+        validate_stock(self.reference, self.stock)
         data = compare(**self.reference["observations"])
         self.assertEqual(data["rows"], self.reference["rows"])
         self.assertEqual(data["counts"], {"both_pass": 6, "linux_gap": 1})
@@ -29,7 +30,7 @@ class Reference(unittest.TestCase):
 
     def test_rejects_changed_fixture_and_false_pass(self):
         with self.assertRaisesRegex(ValueError, "contract"):
-            validate_stock({**self.reference, "contract": {}})
+            validate_stock({**self.reference, "contract": {}}, self.stock)
         self.reference["observations"]["apple"]["order.retry"] = ["fail"] * 3
         with self.assertRaisesRegex(ValueError, "observations"):
-            validate_stock(self.reference)
+            validate_stock(self.reference, self.stock)

@@ -37,7 +37,7 @@ def main():
                 raise ValueError("--stock requires --sp001 and --apple")
             stock = report(args.stock, args.apple)
             write(args.out / "stock.json", stock)
-            validate_stock(stock)
+            validate_stock(stock, args.stock)
         data = report(args.linux, args.apple, sp001=args.sp001)
         write(args.out / "report.json", data)
         summary = markdown(data)

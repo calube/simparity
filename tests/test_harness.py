@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
+from xml.etree import ElementTree
 
 from simparity import collect
 from simparity.__main__ import main
@@ -215,6 +216,27 @@ class Evidence(unittest.TestCase):
         self.assertEqual(after["versions"]["linux"]["overlay"]["name"], "SP-001")
         self.assertEqual(gate("no-patch", self.data, self.data), 2)
         self.assertEqual(gate("no-stock", candidate, candidate), 2)
+
+        # A missing label still scores as a Linux gap, but cannot reproduce
+        # the specific stock timer stall that SP-001 is meant to fix.
+        for key, message in (
+            ("1-original", "failed - timer.missingAtStart"),
+            ("2-original", "XCTAssertNotEqual failed: value - timer.didNotAdvanceExtra"),
+            ("3-duplicate", "failed - timer.didNotAdvance"),
+        ):
+            with self.subTest(key=key):
+                drift = self.root / ("stock-" + key)
+                shutil.copytree(self.data, drift)
+                junit = drift / key / "CountertopUITests.junit.xml"
+                tree = ElementTree.parse(junit)
+                failure = tree.find(".//testcase[@name='testTimerInStack']/failure")
+                failure.set("message", message)
+                tree.write(junit)
+                manifest = collect.read(drift / "run.json")
+                manifest["samples"][key]["files"] = collect.raw_hashes(drift / key, "linux")
+                collect.write(drift / "run.json", manifest)
+                self.assertEqual(report(drift, target)["counts"], before["counts"])
+                self.assertEqual(gate("drift-" + key, drift, candidate), 2)
 
         # Keep both the exported failure and its metadata consistent.
         sample = target / "1-duplicate"

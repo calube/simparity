@@ -1,6 +1,7 @@
 """Measure agreement on a fixed set of behaviors. No denominator changes for missing probes."""
 from collections import Counter
-from .collect import CASES, ROOT, SUITE, contract, load, read, require
+from .collect import CASES, ROOT, SUITE, VARIANTS, contract, load, read, require
+from .linux import parse_results
 
 LABELS = {
     ("pass", "pass"): "both_pass",
@@ -58,11 +59,20 @@ def report(linux_path, apple_path, *, sp001=False):
     return {**result, "versions": versions, "contract": contract(), "observations": observations}
 
 
-def validate_stock(stock):
+def validate_stock(stock, linux_path):
     """Require the live control arm to reproduce every published v1 observation."""
     reference = read(ROOT / "evidence/paired-v1/report.json")
     require(stock["contract"] == reference["contract"], "Stock v1 contract changed")
     require(stock["observations"] == reference["observations"], "Stock v1 observations changed")
+    # The score alone cannot distinguish a stalled timer from a missing label.
+    for trial in range(1, SUITE["trials"] + 1):
+        for variant in VARIANTS:
+            key = f"{trial}-{variant}"
+            _, failures = parse_results(linux_path / key)
+            messages = failures.get(CASES["timer.stack"], [])
+            require(len(messages) == 1 and messages[0].startswith("XCTAssertNotEqual failed:")
+                    and messages[0].rstrip().endswith(" - timer.didNotAdvance"),
+                    f"Stock timer stall not reproduced: {key}")
 
 
 def markdown(data):
