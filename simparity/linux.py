@@ -19,7 +19,12 @@ def parse_results(directory: Path):
     for bundle in ("CountertopTests", "CountertopUITests"):
         root = ET.parse(directory / f"{bundle}.junit.xml").getroot()
         cases = root.findall("./testsuite/testcase")
+        # Only direct children of these cases contribute to outcomes. Bundle
+        # totals alone also count orphan failures and skips that would be lost.
         if (root.get("name") != bundle + ".xctest" or not cases
+                or cases != root.findall(".//testcase")
+                or root.findall(".//failure") != root.findall("./testsuite/testcase/failure")
+                or root.findall(".//skipped") != root.findall("./testsuite/testcase/skipped")
                 or len(cases) != int(root.get("tests", "-1"))
                 or len(root.findall(".//failure")) != int(root.get("failures", "-1"))
                 or len(root.findall(".//skipped")) != int(root.get("skipped", "-1"))

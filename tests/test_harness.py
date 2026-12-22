@@ -217,6 +217,28 @@ class Evidence(unittest.TestCase):
         self.assertEqual(gate("no-patch", self.data, self.data), 2)
         self.assertEqual(gate("no-stock", candidate, candidate), 2)
 
+        # A producer can report a suite-level failure or skip even when all
+        # expected methods are present. Never lose it when scoring the cases.
+        for tag in ("failure", "skipped"):
+            with self.subTest(tag=tag):
+                invalid = self.root / ("orphan-" + tag)
+                shutil.copytree(candidate, invalid)
+                sample = invalid / "1-original"
+                junit = sample / "CountertopTests.junit.xml"
+                tree = ElementTree.parse(junit)
+                root = tree.getroot()
+                suite = root.find("testsuite")
+                count = "failures" if tag == "failure" else "skipped"
+                for node in (root, suite):
+                    node.set(count, "1")
+                ElementTree.SubElement(suite, tag, message="fixture setup")
+                tree.write(junit)
+                manifest = collect.read(invalid / "run.json")
+                manifest["samples"][sample.name]["files"] = collect.raw_hashes(sample, "linux")
+                collect.write(invalid / "run.json", manifest)
+                self.assertEqual(gate("bad-" + tag, self.data, invalid), 2)
+                self.assertFalse((self.root / ("bad-" + tag) / "report.json").exists())
+
         # A missing label still scores as a Linux gap, but cannot reproduce
         # the specific stock timer stall that SP-001 is meant to fix.
         for key, message in (
