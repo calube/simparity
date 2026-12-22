@@ -179,8 +179,11 @@ def load(out, backend):
         per_trial[key] = statuses
         if key.endswith("-duplicate"):
             for probe in MUTATION["must_fail"]:
-                require(statuses[probe] == "fail" and any(MUTATION["message"] in msg
-                        for msg in messages[CASES[probe]]), f"Negative control missed: {probe}")
+                # Only the XCTest assertion description identifies the control.
+                # Compared values and other assertion names may contain the marker.
+                matched = any(msg.rstrip().endswith(" - " + MUTATION["message"])
+                              for msg in messages.get(CASES[probe], []))
+                require(statuses[probe] == "fail" and matched, f"Negative control missed: {probe}")
             require(statuses["order.distinct"] == "pass", "Independent control failed")
         else:
             for probe, status in statuses.items():
