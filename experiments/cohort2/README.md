@@ -1,6 +1,6 @@
 # Cohort 2 pilot
 
-These are five exploratory probes for the second cohort. The generated project keeps the original seven methods as cross-checks. They earn no extra coverage. The v1 scorecard and workflow are unchanged. Separate evidence is required before adopting any pilot result.
+These are five exploratory probes for the second cohort. The generated project keeps the original seven methods as cross-checks. They earn no extra coverage. The v1 scorecard, fixture and comparison rules are unchanged. Separate evidence is required before adopting any pilot result.
 
 | Area | New expectation | Fault introduced by `--inject` | Marker |
 | --- | --- | --- | --- |
@@ -11,6 +11,12 @@ These are five exploratory probes for the second cohort. The generated project k
 | Persistence | Saving survives relaunch, transient edit state resets | Store the preference only in memory | `storage.relaunch` |
 
 The presentation test first requires the callback, then immediately checks for a stale button. These are separate assertions. A missing callback is a different failure from a button that outlives it. The injected faults alter application code only.
+
+## CI comparison
+
+The [compatibility workflow](../../.github/workflows/compatibility.yml) keeps the original stock and SP-001 gates. A second comparison runs the pilot against fresh Apple samples on the same revision. Linux reuses the exact SP-001 build from v1. The proposed SP-002 patch is excluded until Apple establishes the expected dismissal behavior.
+
+Inspect the `pilot-linux`, `pilot-apple` and `pilot-comparison` artifacts together. Each of the twelve tests must pass on both backends for the pilot to go green. Seven of these tests repeat v1 expectations. Only five are new. Never add the two denominators together.
 
 ## Reproduce
 

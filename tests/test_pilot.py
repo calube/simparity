@@ -1,4 +1,5 @@
 """Pilot inputs stay separate from the immutable v1 fixture."""
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -43,6 +44,25 @@ class Pilot(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("Suite, source, profile or toolchain pin mismatch", result.stderr)
         self.assertFalse((self.out / "invalid/report.json").exists())
+
+    def test_ci_pilot_matches_the_measured_linux_fixture(self):
+        prepare(self.out)
+        reference = collect.read(collect.ROOT / "experiments/sp002/linux-pilot.json")
+        result = subprocess.run(
+            [sys.executable, "-c",
+             "import json; from simparity.collect import contract; print(json.dumps(contract()))"],
+            cwd=self.out, capture_output=True, text=True, timeout=15, check=True)
+        self.assertEqual(json.loads(result.stdout), reference["fixture"])
+
+    def test_v1_overlay_run_cannot_substitute_for_pilot(self):
+        prepare(self.out)
+        result = subprocess.run(
+            [sys.executable, "-m", "simparity", "compare", "--sp001", "--linux",
+             collect.ROOT / "evidence/sp001-linux", "--out", "invalid"],
+            cwd=self.out, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Suite, source, profile or toolchain pin mismatch", result.stderr)
+        self.assertFalse((self.out / "invalid/summary.md").exists())
 
     def test_deterministic_and_no_overwrite(self):
         prepare(self.out)
