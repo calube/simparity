@@ -13,7 +13,7 @@ Count each behavior once. Repetitions measure stability. The initial denominator
 | Milestone | Exit condition | Evidence |
 | --- | --- | --- |
 | 0. Reproduce the Linux result | Three independent original builds and three mutated builds. Both retry tests detect the duplicate every time. | [Measured on Linux](../evidence/linux-v1/run.json) |
-| 1. Establish the Apple reference | Collect seven stable pairs on the named device profile. Both negative controls must fire on both backends. Publish the scorecard and environment details. | Pending live Xcode run |
+| 1. Establish the Apple reference | Collect seven stable pairs on the named device profile. Both negative controls must fire on both backends. Publish the scorecard and environment details. | [Measured on PR #3 · seven stable pairs](../evidence/paired-v1/README.md) |
 | 2. Close one discrepancy | Demonstrate a failing minimal case before the fix and a passing pair after it, with the other six behaviors preserved and no false passes. | [Timer candidate](timer.md) |
 | 3. Grow coverage | Define a second cohort of at least 25 probes across five areas. Preserve the v1 scorecard and run both cohorts on the same revisions. | Proposed |
 | 4. Prove usefulness outside the fixture | Build three independently maintained open-source apps unchanged. Pair at least two user journeys per app, capture failures and measure time to a verified result. | Proposed |

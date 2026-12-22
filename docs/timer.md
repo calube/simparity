@@ -1,6 +1,6 @@
 # SP-001 · An interpolated SwiftUI timer stalls in a stack
 
-**Provisional discrepancy.** In the [first partial Apple run](https://github.com/calube/simparity/actions/runs/51111302026/job/157832171923), both original builds advanced the stacked interpolated label (0:06 to 0:10 and 0:03 to 0:07) on iPhone 15, iOS 18.6 (22G86), Xcode 16.4 (16F6), x86_64. The first duplicate build detected both retry failures. The job stopped before completing all three pairs of builds. The [sanitized test tree](../tests/fixtures/xcode16-duplicate.json) preserves assertion structure for parser tests only. No score can be assigned from this run.
+**Confirmed on the [stock v1 reference](../evidence/paired-v1/README.md).** Apple advanced the stacked timer in all three trials. Stock Linux stalled in all three. The [isolated runtime patch](../experiments/sp001/README.md) passed local replay against this Apple run. Keep its results separate from the stock runtime.
 
 The [external application](evidence.md#an-unchanged-app-and-a-possible-timer-gap) displayed two unchanged timer labels. The reduced project narrows the problem to a difference between two SwiftUI text initializers.
 

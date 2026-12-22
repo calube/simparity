@@ -1,6 +1,6 @@
 """Measure agreement on a fixed set of behaviors. No denominator changes for missing probes."""
 from collections import Counter
-from .collect import CASES, SUITE, contract, load, require
+from .collect import CASES, ROOT, SUITE, contract, load, read, require
 
 LABELS = {
     ("pass", "pass"): "both_pass",
@@ -56,6 +56,13 @@ def report(linux_path, apple_path, *, sp001=False):
             observations[backend], versions[backend] = load(path, backend, sp001=sp001 and backend == "linux")
     result = compare(observations.get("linux"), observations.get("apple"))
     return {**result, "versions": versions, "contract": contract(), "observations": observations}
+
+
+def validate_stock(stock):
+    """Require the live control arm to reproduce every published v1 observation."""
+    reference = read(ROOT / "evidence/paired-v1/report.json")
+    require(stock["contract"] == reference["contract"], "Stock v1 contract changed")
+    require(stock["observations"] == reference["observations"], "Stock v1 observations changed")
 
 
 def markdown(data):

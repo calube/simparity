@@ -197,6 +197,25 @@ class Evidence(unittest.TestCase):
         self.assertEqual(data["counts"], {"both_pass": 6, "linux_gap": 1})
         self.assertFalse(data["all_confirmed"])
 
+        # Verify the strict CI path, including stock/candidate separation.
+        candidate = collect.ROOT / "evidence/sp001-linux"
+
+        def gate(out, stock, patched):
+            directory = self.root / out
+            argv = ["simparity", "compare", "--sp001", "--linux", str(patched),
+                    "--stock", str(stock), "--apple", str(target), "--out", str(directory)]
+            with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                return main()
+
+        self.assertEqual(gate("valid", self.data, candidate), 0)
+        before = collect.read(self.root / "valid/stock.json")
+        after = collect.read(self.root / "valid/report.json")
+        self.assertEqual(before["counts"], {"both_pass": 6, "linux_gap": 1})
+        self.assertEqual(after["counts"], {"both_pass": 7})
+        self.assertEqual(after["versions"]["linux"]["overlay"]["name"], "SP-001")
+        self.assertEqual(gate("no-patch", self.data, self.data), 2)
+        self.assertEqual(gate("no-stock", candidate, candidate), 2)
+
         # Keep both the exported failure and its metadata consistent.
         sample = target / "1-duplicate"
         for filename in ("tests.json", "apple.json"):
@@ -206,3 +225,4 @@ class Evidence(unittest.TestCase):
         collect.write(target / "run.json", self.run)
         with self.assertRaisesRegex(ValueError, "Negative control missed"):
             report(self.data, target)
+        self.assertEqual(gate("missing-marker", self.data, candidate), 2)

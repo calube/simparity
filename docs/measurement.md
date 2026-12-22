@@ -33,3 +33,7 @@ A missing expected test, bad file digest, unsupported destination, rejected cont
 The CLI uses a fresh output directory. Exit 0 from collection means valid measurements and controls. Exit 0 from comparison requires every probe to pass on both sides. Exit 1 from comparison means the scorecard has unresolved probes, including an explicitly single-sided run. Exit 2 means invalid input or incomplete evidence. The workflow preserves diagnostic artifacts on failure.
 
 This first implementation scores named outcomes. It does not yet compare raw geometry, accessibility trees, rendered pixels, test performance or timing precision. [Next milestones](roadmap.md)
+
+## SP-001 candidate gate
+
+The original v1 measurements remain [archived separately](../evidence/paired-v1/README.md). In CI, `--stock` requires the unmodified Linux control and the same live Apple run to reproduce every archived v1 observation. A changed observation or contract stops the experiment for investigation. The candidate receives a separate score, and every candidate pair must pass. Select it explicitly with `--sp001` at both collection and comparison. The candidate report includes the build recipe, patch and binary hashes under the Linux version. A missing or mismatched runtime identity invalidates replay.

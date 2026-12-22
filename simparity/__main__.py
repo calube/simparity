@@ -6,7 +6,7 @@ import sys
 from xml.etree.ElementTree import ParseError
 
 from .collect import collect, load, write
-from .compare import markdown, report
+from .compare import markdown, report, validate_stock
 
 
 def main():
@@ -18,6 +18,7 @@ def main():
     compare = subs.add_parser("compare", help="compare evidence, exit 1 unless all probes pass on both")
     compare.add_argument("--linux", type=Path)
     compare.add_argument("--apple", type=Path)
+    compare.add_argument("--stock", type=Path, help="Require a fresh stock v1 control alongside SP-001")
     compare.add_argument("--out", type=Path, required=True)
     for command in (run, compare):
         command.add_argument("--sp001", action="store_true", help="Require the patched Linux runtime")
@@ -31,9 +32,17 @@ def main():
             print("Evidence collected. Cross-platform comparison still required.")
             return 0
         args.out.mkdir(parents=True, exist_ok=False)
+        if args.stock is not None:
+            if not args.sp001 or args.apple is None:
+                raise ValueError("--stock requires --sp001 and --apple")
+            stock = report(args.stock, args.apple)
+            write(args.out / "stock.json", stock)
+            validate_stock(stock)
         data = report(args.linux, args.apple, sp001=args.sp001)
         write(args.out / "report.json", data)
         summary = markdown(data)
+        if args.stock is not None:
+            summary += "\n## Stock v1 control · reproduced\n\n" + markdown(stock)
         (args.out / "summary.md").write_text(summary)
         print(summary, end="")
         return 0 if data["all_confirmed"] else 1
