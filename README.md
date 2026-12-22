@@ -8,17 +8,19 @@ The long-term goal is an open-source platform where an agent can build a compati
 
 ## First measurements
 
-**22 December 2026.** Seven probes, three fresh trials per build, one deliberate regression. On Linux, six probes passed every time. An interpolated SwiftUI timer inside a stack stayed at zero. **Apple reference data is pending.** The fraction of compatible probes is unmeasured.
+**22 December 2026.** Seven probes, three fresh trials per build, one deliberate regression. On Linux, six probes passed every time. An interpolated SwiftUI timer inside a stack stayed at zero. **Apple passed all seven probes in all three trials.** [The stock reference](evidence/paired-v1/README.md) confirms 6/7 pairs with one Linux gap and zero false passes.
 
-| Behavior | Linux original | Linux with duplicate-order bug | Apple |
+In a [paired follow-up](evidence/sp001-paired-v1/README.md), the isolated SP-001 SwiftUI patch restored the stacked timer and matched Apple on **7/7** probes. The stock runtime still reproduces the gap.
+
+| Behavior | Stock Linux original | Linux with duplicate-order bug | Apple original |
 | --- | ---: | ---: | --- |
-| Distinct order keys create distinct orders | 3/3 | 3/3 | Pending |
-| A lost response and retry create one order | 3/3 | 0/3 | Pending |
-| UI shows a single order after retry | 3/3 | 0/3 | Pending |
-| Reinserting a conditional view resets local state | 3/3 | 3/3 | Pending |
-| Standalone interpolated timer advances | 3/3 | 3/3 | Pending |
-| Interpolated timer inside a VStack advances | 0/3 | 0/3 | Pending |
-| Direct timer inside a VStack advances | 3/3 | 3/3 | Pending |
+| Distinct order keys create distinct orders | 3/3 | 3/3 | 3/3 |
+| A lost response and retry create one order | 3/3 | 0/3 | 3/3 |
+| UI shows a single order after retry | 3/3 | 0/3 | 3/3 |
+| Reinserting a conditional view resets local state | 3/3 | 3/3 | 3/3 |
+| Standalone interpolated timer advances | 3/3 | 3/3 | 3/3 |
+| Interpolated timer inside a VStack advances | 0/3 | 0/3 | 3/3 |
+| Direct timer inside a VStack advances | 3/3 | 3/3 | 3/3 |
 
 The two retry failures are intentional. Both test layers must catch the duplicate. [Read the six runs](evidence/linux-v1/run.json), [inspect the first UI test log](evidence/linux-v1/1-original/isim.log), or [see the raw assertion failures](evidence/linux-v1/1-duplicate/CountertopUITests.junit.xml).
 
@@ -48,7 +50,7 @@ python3 setup.py
 python3 -m simparity run linux --out runs/linux
 ```
 
-On macOS, use the same checkout with Xcode 16 or later, a matching iOS 18 runtime and the iPhone 15 device type available. This path still needs a live validation run.
+On macOS, use the same checkout with Xcode 16 or later, a matching iOS 18 runtime and the iPhone 15 device type available.
 
 ```bash
 python3 -m simparity run apple --out runs/apple
@@ -60,7 +62,15 @@ Bring both output directories to the same checkout, then run the comparison.
 python3 -m simparity compare --linux runs/linux --apple runs/apple --out runs/comparison
 ```
 
-The [GitHub workflow](.github/workflows/compatibility.yml) automates both collectors and the strict comparison. An individual collector succeeds when it captures valid evidence and verifies the negative controls. **Only the comparison can confirm the suite.** The overall check stays red on a real discrepancy.
+These commands measure stock isim, which returns comparison exit 1 on the recorded gap. The [GitHub workflow](.github/workflows/compatibility.yml) also builds the [isolated SP-001 runtime](experiments/sp001/README.md). It requires the fresh stock control to reproduce the archived v1 observations and the patched runtime to pass every probe against the same Apple collection.
+
+```bash
+bash experiments/sp001/build.sh
+python3 -m simparity run linux --sp001 --out runs/sp001
+python3 -m simparity compare --sp001 --stock runs/linux --linux runs/sp001 --apple runs/apple --out runs/paired
+```
+
+An individual collector succeeds when it captures valid evidence and verifies the negative controls. **Only the comparison can confirm the suite.** The overall check stays red on a real discrepancy.
 
 For interactive agent sessions, [build and drive a sample app over JSON Lines](docs/experiment.md#drive-the-app-from-an-agent). To investigate the timer behavior, [reproduce the four variants](docs/timer.md).
 

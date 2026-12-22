@@ -1,6 +1,7 @@
 """Measure agreement on a fixed set of behaviors. No denominator changes for missing probes."""
 from collections import Counter
-from .collect import CASES, SUITE, contract, load, require
+from .collect import CASES, ROOT, SUITE, VARIANTS, contract, load, read, require
+from .linux import parse_results
 
 LABELS = {
     ("pass", "pass"): "both_pass",
@@ -48,13 +49,30 @@ def compare(linux, apple):
     }
 
 
-def report(linux_path, apple_path):
+def report(linux_path, apple_path, *, sp001=False):
+    require(not sp001 or linux_path is not None, "SP-001 requires Linux evidence")
     observations, versions = {}, {}
     for backend, path in [("linux", linux_path), ("apple", apple_path)]:
         if path is not None:
-            observations[backend], versions[backend] = load(path, backend)
+            observations[backend], versions[backend] = load(path, backend, sp001=sp001 and backend == "linux")
     result = compare(observations.get("linux"), observations.get("apple"))
     return {**result, "versions": versions, "contract": contract(), "observations": observations}
+
+
+def validate_stock(stock, linux_path):
+    """Require the live control arm to reproduce every published v1 observation."""
+    reference = read(ROOT / "evidence/paired-v1/report.json")
+    require(stock["contract"] == reference["contract"], "Stock v1 contract changed")
+    require(stock["observations"] == reference["observations"], "Stock v1 observations changed")
+    # The score alone cannot distinguish a stalled timer from a missing label.
+    for trial in range(1, SUITE["trials"] + 1):
+        for variant in VARIANTS:
+            key = f"{trial}-{variant}"
+            _, failures = parse_results(linux_path / key)
+            messages = failures.get(CASES["timer.stack"], [])
+            require(len(messages) == 1 and messages[0].startswith("XCTAssertNotEqual failed:")
+                    and messages[0].rstrip().endswith(" - timer.didNotAdvance"),
+                    f"Stock timer stall not reproduced: {key}")
 
 
 def markdown(data):
@@ -68,6 +86,8 @@ def markdown(data):
         f"False pass rate **{display(data['false_pass_rate'])}**", "",
         "| Probe | Linux | Apple | Classification |", "| --- | --- | --- | --- |",
     ]
+    if data.get("versions", {}).get("linux", {}).get("overlay"):
+        lines.insert(2, "**Linux runtime** · isim 0.36.0 with the SP-001 SwiftUI patch  ")
     for key, row in data["rows"].items():
         lines.append(f"| `{key}` | {row['linux']} | {row['apple']} | {row['result']} |")
     return "\n".join(lines) + "\n"

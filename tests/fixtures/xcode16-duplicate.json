@@ -1,0 +1,93 @@
+{
+  "testNodes": [
+    {
+      "nodeType": "Test Plan",
+      "result": "Failed",
+      "children": [
+        {
+          "nodeType": "Unit test bundle",
+          "result": "Failed",
+          "children": [
+            {
+              "nodeType": "Test Suite",
+              "result": "Failed",
+              "children": [
+                {
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "CountertopTests/testDifferentOrdersAreNotCollapsed()",
+                  "result": "Passed"
+                },
+                {
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "CountertopTests/testLostResponseAndRetry()",
+                  "result": "Failed",
+                  "children": [
+                    {
+                      "nodeType": "Failure Message",
+                      "result": "Failed",
+                      "name": "CountertopTests.swift:20: XCTAssertEqual failed: (\"2\") is not equal to (\"1\") - retry.orderCount"
+                    },
+                    {
+                      "nodeType": "Failure Message",
+                      "result": "Failed",
+                      "name": "CountertopTests.swift:21: XCTAssertEqual failed: (\"Optional(105)\") is not equal to (\"Optional(104)\")"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "nodeType": "UI test bundle",
+          "result": "Failed",
+          "children": [
+            {
+              "nodeType": "Test Suite",
+              "result": "Failed",
+              "children": [
+                {
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "CountertopUITests/testConditionalStateResets()",
+                  "result": "Passed"
+                },
+                {
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "CountertopUITests/testDirectTimerInStack()",
+                  "result": "Passed"
+                },
+                {
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "CountertopUITests/testRetryKeepsOneOrder()",
+                  "result": "Failed",
+                  "children": [
+                    {
+                      "nodeType": "Failure Message",
+                      "result": "Failed",
+                      "name": "CountertopUITests.swift:16: XCTAssertTrue failed - retry.orderCount"
+                    },
+                    {
+                      "nodeType": "Failure Message",
+                      "result": "Failed",
+                      "name": "CountertopUITests.swift:17: XCTAssertTrue failed"
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "CountertopUITests/testTimerAdvances()",
+                  "result": "Passed"
+                },
+                {
+                  "nodeType": "Test Case",
+                  "nodeIdentifier": "CountertopUITests/testTimerInStack()",
+                  "result": "Passed"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

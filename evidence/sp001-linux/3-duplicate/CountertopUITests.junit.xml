@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="CountertopUITests.xctest" tests="5" failures="2" skipped="0" time="15.359">
+  <testsuite name="CountertopUITests" tests="5" failures="2" skipped="0" time="15.359">
+    <testcase classname="CountertopUITests.CountertopUITests" name="testConditionalStateResets" time="1.165"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testDirectTimerInStack" time="4.352"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testRetryKeepsOneOrder" time="1.061">
+      <failure message="XCTAssertTrue failed - retry.orderCount">Countertop/CountertopUITests/CountertopUITests.swift:16</failure>
+      <failure message="XCTAssertTrue failed">Countertop/CountertopUITests/CountertopUITests.swift:17</failure>
+    </testcase>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testTimerAdvances" time="4.378"/>
+    <testcase classname="CountertopUITests.CountertopUITests" name="testTimerInStack" time="4.402"/>
+  </testsuite>
+</testsuites>

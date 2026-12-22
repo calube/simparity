@@ -8,7 +8,7 @@ import tempfile
 import time
 import uuid
 
-from . import apple, linux
+from . import apple, linux, overlay
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE = json.loads((ROOT / "suite.json").read_text())
@@ -110,7 +110,8 @@ def inspect(path, backend):
     return {key: results[name] for key, name in CASES.items()}, messages, version
 
 
-def collect(backend, out):
+def collect(backend, out, *, sp001=False):
+    require(not sp001 or backend == "linux", "SP-001 requires Linux")
     require(backend in {"linux", "apple"}, "Unknown backend")
     adapter = linux if backend == "linux" else apple
     identity = contract()
@@ -140,7 +141,8 @@ def collect(backend, out):
                     file.parent.mkdir(parents=True, exist_ok=True)
                     file.write_bytes(data)
                 start = time.monotonic()
-                adapter.run(project, dest, SUITE["device"], SUITE["os_major"])
+                adapter.run(project, dest, SUITE["device"], SUITE["os_major"],
+                            **({"sp001": True} if sp001 else {}))
                 row["seconds"] = round(time.monotonic() - start, 3)
             statuses, _, _ = inspect(dest, backend)
             row.update(results=statuses, files=raw_hashes(dest, backend))
@@ -150,7 +152,7 @@ def collect(backend, out):
     return report
 
 
-def load(out, backend):
+def load(out, backend, *, sp001=False):
     """Re-read raw evidence and verify source, environment, identity and completeness."""
     report = read(out / "run.json")
     require(report["complete"] is True and report["backend"] == backend, "Wrong or incomplete run")
@@ -174,6 +176,11 @@ def load(out, backend):
         require(identity not in seen, "Repeated sample")
         seen.add(identity)
         statuses, messages, version = inspect(dest, backend)
+        if backend == "linux":
+            if sp001:
+                overlay.check_record(version.get("overlay"))
+            else:
+                require("overlay" not in version, "Unexpected Linux overlay")
         require(statuses == sample["results"], f"Inconsistent outcomes: {key}")
         versions.append(version)
         per_trial[key] = statuses

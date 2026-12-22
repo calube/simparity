@@ -1,6 +1,8 @@
 # SP-001 · An interpolated SwiftUI timer stalls in a stack
 
-**Status — reproducible on Linux. Awaiting Apple reference.** The [external application](evidence.md#an-unchanged-app-and-a-possible-timer-gap) displayed two unchanged timer labels. The reduced project narrows the problem to a difference between two SwiftUI text initializers.
+**Confirmed on the [stock v1 reference](../evidence/paired-v1/README.md).** Apple advanced the stacked timer in all three trials. Stock Linux stalled in all three. The [isolated runtime patch](../experiments/sp001/README.md) passed all seven probes in a [fresh paired run](../evidence/sp001-paired-v1/README.md). Keep its results separate from the stock runtime.
+
+The [external application](evidence.md#an-unchanged-app-and-a-possible-timer-gap) displayed two unchanged timer labels. The reduced project narrows the problem to a difference between two SwiftUI text initializers.
 
 ## Minimal fixture
 

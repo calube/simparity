@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
+from xml.etree import ElementTree
 
 from simparity import collect
 from simparity.__main__ import main
@@ -197,6 +198,46 @@ class Evidence(unittest.TestCase):
         self.assertEqual(data["counts"], {"both_pass": 6, "linux_gap": 1})
         self.assertFalse(data["all_confirmed"])
 
+        # Verify the strict CI path, including stock/candidate separation.
+        candidate = collect.ROOT / "evidence/sp001-linux"
+
+        def gate(out, stock, patched):
+            directory = self.root / out
+            argv = ["simparity", "compare", "--sp001", "--linux", str(patched),
+                    "--stock", str(stock), "--apple", str(target), "--out", str(directory)]
+            with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                return main()
+
+        self.assertEqual(gate("valid", self.data, candidate), 0)
+        before = collect.read(self.root / "valid/stock.json")
+        after = collect.read(self.root / "valid/report.json")
+        self.assertEqual(before["counts"], {"both_pass": 6, "linux_gap": 1})
+        self.assertEqual(after["counts"], {"both_pass": 7})
+        self.assertEqual(after["versions"]["linux"]["overlay"]["name"], "SP-001")
+        self.assertEqual(gate("no-patch", self.data, self.data), 2)
+        self.assertEqual(gate("no-stock", candidate, candidate), 2)
+
+        # A missing label still scores as a Linux gap, but cannot reproduce
+        # the specific stock timer stall that SP-001 is meant to fix.
+        for key, message in (
+            ("1-original", "failed - timer.missingAtStart"),
+            ("2-original", "XCTAssertNotEqual failed: value - timer.didNotAdvanceExtra"),
+            ("3-duplicate", "failed - timer.didNotAdvance"),
+        ):
+            with self.subTest(key=key):
+                drift = self.root / ("stock-" + key)
+                shutil.copytree(self.data, drift)
+                junit = drift / key / "CountertopUITests.junit.xml"
+                tree = ElementTree.parse(junit)
+                failure = tree.find(".//testcase[@name='testTimerInStack']/failure")
+                failure.set("message", message)
+                tree.write(junit)
+                manifest = collect.read(drift / "run.json")
+                manifest["samples"][key]["files"] = collect.raw_hashes(drift / key, "linux")
+                collect.write(drift / "run.json", manifest)
+                self.assertEqual(report(drift, target)["counts"], before["counts"])
+                self.assertEqual(gate("drift-" + key, drift, candidate), 2)
+
         # Keep both the exported failure and its metadata consistent.
         sample = target / "1-duplicate"
         for filename in ("tests.json", "apple.json"):
@@ -206,3 +247,4 @@ class Evidence(unittest.TestCase):
         collect.write(target / "run.json", self.run)
         with self.assertRaisesRegex(ValueError, "Negative control missed"):
             report(self.data, target)
+        self.assertEqual(gate("missing-marker", self.data, candidate), 2)

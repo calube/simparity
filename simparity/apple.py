@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 from uuid import UUID, uuid4
 
 
@@ -104,7 +105,23 @@ def _run(project, output, device, os_major):
     if not match or int(match[1].split(".")[0]) < 16:
         raise RuntimeError("Xcode 16 or newer is required")
     simctl = ["xcrun", "simctl"]
-    catalog = json.loads(_invoke([*simctl, "list", "--json"]).stdout)
+    # First contact with CoreSimulator can cold-start its services. Keep this
+    # budget separate from simulator boot and all XCTest deadlines.
+    started = time.monotonic()
+    diagnostics = {"timeout_seconds": 240}
+    try:
+        listing = _invoke([*simctl, "list", "--json"], timeout=diagnostics["timeout_seconds"])
+        diagnostics["stderr_bytes"] = len(listing.stderr.encode())
+        catalog = json.loads(listing.stdout)
+    except RuntimeError as exc:
+        if isinstance(exc.__cause__, subprocess.TimeoutExpired):
+            # Avoid publishing arbitrary host paths from partial stderr.
+            diagnostics["stderr_bytes"] = len(exc.__cause__.stderr or b"")
+            diagnostics["timed_out"] = True
+        raise
+    finally:
+        diagnostics["seconds"] = round(time.monotonic() - started, 3)
+        (output / "discovery.json").write_text(json.dumps(diagnostics, indent=2) + "\n")
     runtime, model_id = _destination(catalog, device, os_major)
     metadata = {
         "device": device,
@@ -122,7 +139,12 @@ def _run(project, output, device, os_major):
         metadata["udid"] = udid
         meta_path = output / "apple.json"
         meta_path.write_text(json.dumps(metadata, indent=2) + "\n")
-        _invoke([*simctl, "bootstatus", udid, "-b"], timeout=180)
+        # A cold hosted simulator can spend several minutes starting services.
+        # Keep boot diagnostics even when the subprocess times out.
+        with (output / "bootstatus.log").open("w") as log:
+            boot = _invoke([*simctl, "bootstatus", udid, "-b"], timeout=420, log=log)
+        if boot.returncode:
+            raise RuntimeError(f"simctl bootstatus exited {boot.returncode}, see bootstatus.log")
         bundle = output / "Countertop.xcresult"
         with tempfile.TemporaryDirectory(prefix="simparity-dd-") as derived:
             args = [

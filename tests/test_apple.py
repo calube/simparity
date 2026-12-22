@@ -1,4 +1,4 @@
-"""Synthetic command transcripts for Xcode 16+ schema. These are not live Apple runs."""
+"""Synthetic Xcode commands and a sanitized real XCResult parser fixture."""
 
 import json
 from pathlib import Path
@@ -43,6 +43,23 @@ def report(*cases):
 
 
 class ResultParsing(unittest.TestCase):
+    def test_real_xcode16_duplicate_keeps_both_assertion_markers(self):
+        # Run 51111302026, sample 1-duplicate. Only the test tree is retained.
+        path = Path(__file__).parent / "fixtures/xcode16-duplicate.json"
+        results, failures = apple.parse_results(json.loads(path.read_text()))
+        self.assertEqual(results, {
+            "testDifferentOrdersAreNotCollapsed": "pass",
+            "testLostResponseAndRetry": "fail",
+            "testConditionalStateResets": "pass",
+            "testDirectTimerInStack": "pass",
+            "testRetryKeepsOneOrder": "fail",
+            "testTimerAdvances": "pass",
+            "testTimerInStack": "pass",
+        })
+        for name in ("testLostResponseAndRetry", "testRetryKeepsOneOrder"):
+            self.assertEqual(len(failures[name]), 2)
+            self.assertEqual(sum(m.endswith(" - retry.orderCount") for m in failures[name]), 1)
+
     def test_preserves_negative_control_and_skips(self):
         tree = report(case(), case("testBug", "Failed", [MESSAGE]), case("testPending", "Skipped"))
         outcomes, failures = apple.parse_results(tree)
@@ -139,11 +156,48 @@ class SimulatorRun(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "does not match"):
             self.execute()
 
+    def test_boot_failure_keeps_diagnostics_and_never_starts_tests(self):
+        def failed_boot(args, **kwargs):
+            if args[:3] == ["xcrun", "simctl", "bootstatus"]:
+                self.assertGreater(kwargs["timeout"], 180)
+                kwargs["stdout"].write("Waiting on system services")
+                if timed_out:
+                    raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+                return subprocess.CompletedProcess(args, 1)
+            return self.command(args, **kwargs)
+
+        for timed_out in (False, True):
+            with self.subTest(timed_out=timed_out):
+                self.output = self.project / f"boot-{timed_out}"
+                self.calls.clear()
+                with patch.object(subprocess, "run", side_effect=failed_boot):
+                    with self.assertRaisesRegex(RuntimeError, "timed out" if timed_out else "bootstatus"):
+                        self.execute()
+                self.assertEqual((self.output / "bootstatus.log").read_text(), "Waiting on system services")
+                self.assertFalse(any(args[:2] == ["xcodebuild", "test"] for args in self.calls))
+                self.assertEqual(self.calls[-1], ["xcrun", "simctl", "delete", UDID])
+
     def test_timeout_still_deletes_simulator(self):
         self.timeout = True
         with self.assertRaisesRegex(RuntimeError, "timed out"):
             self.execute()
         self.assertEqual(self.calls[-1], ["xcrun", "simctl", "delete", UDID])
+
+    def test_cold_discovery_timeout_records_diagnostics_before_device_creation(self):
+        def cold_start(args, **kwargs):
+            if args[:3] == ["xcrun", "simctl", "list"]:
+                self.assertEqual(kwargs["timeout"], 240)
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"], stderr=b"service busy")
+            return self.command(args, **kwargs)
+
+        with patch.object(subprocess, "run", side_effect=cold_start):
+            with self.assertRaisesRegex(RuntimeError, "timed out"):
+                self.execute()
+        diagnosis = json.loads((self.output / "discovery.json").read_text())
+        self.assertGreaterEqual(diagnosis["seconds"], 0)
+        self.assertEqual(diagnosis["stderr_bytes"], 12)
+        self.assertFalse(any("create" in args for args in self.calls))
+        self.assertFalse((self.output / "tests.json").exists())
 
     def test_missing_runtime_has_no_fallback_to_another_major(self):
         self.catalog = {"runtimes": [runtime("26.0")]}

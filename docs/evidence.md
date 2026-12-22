@@ -1,6 +1,6 @@
 # What ran on Linux
 
-**22 December 2026 · Initial experiment · Apple comparison pending**
+**22 December 2026 · Initial Linux experiment · [Subsequent paired scorecard](../evidence/paired-v1/README.md)**
 
 A Linux worker built and drove two SwiftUI projects. In a controlled checkout experiment, both builds displayed “Order confirmed.” Only one created a single order. The unit and UI tests caught the duplicate. A second, unmodified app exposed a question about SwiftUI timers that needs a matching Apple run.
 
