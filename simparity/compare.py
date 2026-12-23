@@ -98,20 +98,22 @@ def validate_builds(before, after, left, right):
 
 
 def validate_dismissal(before, linux_path):
-    """SP-001 must reproduce the pilot's one stale button and preserve v1."""
+    """SP-001 must reproduce the known stale presentation buttons and nothing else."""
     sheet = "presentation.dismissal"
+    cover = "presentation.coverReturn"
+    expected_failures = {probe for probe in (sheet, cover) if probe in CASES}
     for probe in CASES:
-        expected = "fail" if probe == sheet else "pass"
+        expected = "fail" if probe in expected_failures else "pass"
         require(before["observations"]["linux"][probe] == [expected] * SUITE["trials"],
                 f"SP-001 baseline changed: {probe}")
-    if sheet in CASES:
-        # testSheetDismissal has only one XCTAssertFalse, after sheet.callback.
+    # Both methods have one final XCTAssertFalse after their success label appears.
+    for probe in expected_failures:
         for trial in range(1, SUITE["trials"] + 1):
             for variant in VARIANTS:
                 key = f"{trial}-{variant}"
                 _, failures = parse_results(linux_path / key)
-                require(failures.get(CASES[sheet]) == ["XCTAssertFalse failed"],
-                        f"Stale sheet not reproduced: {key}")
+                require(failures.get(CASES[probe]) == ["XCTAssertFalse failed"],
+                        f"Stale presentation not reproduced: {probe}: {key}")
 
 
 def markdown(data):
@@ -127,7 +129,7 @@ def markdown(data):
     ]
     if data.get("versions", {}).get("linux", {}).get("overlay"):
         name = data["versions"]["linux"]["overlay"]["name"]
-        lines.insert(2, f"**Linux runtime** · isim 0.36.0 with the {name} SwiftUI patch  ")
+        lines.insert(2, f"**Linux runtime** · isim 0.36.0 with the {name} candidate  ")
     for key, row in data["rows"].items():
         lines.append(f"| `{key}` | {row['linux']} | {row['apple']} | {row['result']} |")
     return "\n".join(lines) + "\n"

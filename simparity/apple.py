@@ -99,19 +99,22 @@ def _invoke(args, *, timeout=60, log=None):
     return completed
 
 
-def run(project: Path, output: Path, device: str, os_major: int) -> dict[str, str]:
+def run(project: Path, output: Path, device: str, os_major: int,
+        *, test_timeout: int = 900) -> dict[str, str]:
     """Collect named test outcomes. Callers check the exact inventory against the manifest."""
+    if not isinstance(test_timeout, int) or not 900 <= test_timeout <= 1800:
+        raise RuntimeError("Apple test watchdog must be between 900 and 1800 seconds")
     project, output = project.resolve(), output.resolve()
     try:
         output.mkdir(parents=True, exist_ok=True)
         if any(output.iterdir()):
             raise RuntimeError("Use a fresh Apple evidence directory")
-        return _run(project, output, device, os_major)
+        return _run(project, output, device, os_major, test_timeout)
     except (OSError, KeyError, ValueError, TypeError, AttributeError, IndexError) as exc:
         raise RuntimeError(f"Invalid or unavailable Apple Simulator evidence: {exc}") from exc
 
 
-def _run(project, output, device, os_major):
+def _run(project, output, device, os_major, test_timeout):
     version = _invoke(["xcodebuild", "-version"]).stdout.strip()
     match = re.fullmatch(r"Xcode (\S+)\s+Build version (\S+)", version)
     if not match or int(match[1].split(".")[0]) < 16:
@@ -142,6 +145,7 @@ def _run(project, output, device, os_major):
         "runtime_build": runtime["buildversion"],
         "xcode_version": match[1],
         "xcode_build": match[2],
+        "test_timeout_seconds": test_timeout,
     }
     created = _invoke([*simctl, "create", f"SimParity-{uuid4().hex[:12]}",
                        model_id, runtime["identifier"]])
@@ -166,7 +170,7 @@ def _run(project, output, device, os_major):
                 "-resultBundlePath", str(bundle),
             ]
             with (output / "xcodebuild.log").open("w") as log:
-                code = _invoke(args, timeout=900, log=log).returncode
+                code = _invoke(args, timeout=test_timeout, log=log).returncode
         metadata["test_exit"] = code
         meta_path.write_text(json.dumps(metadata, indent=2) + "\n")
         if code not in (0, 65) or not (bundle / "Info.plist").is_file():

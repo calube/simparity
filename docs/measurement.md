@@ -40,6 +40,6 @@ The original v1 measurements remain [archived separately](../evidence/paired-v1/
 
 ## Cumulative SP-002 candidate
 
-Use `--sp002` at collection and comparison. This build includes the SP-001 and SP-002 patches. Its manifest binds both recipes, both patches, the Swift module and the compiled library. The library hash identifies a specific build. Separate builds can have different library hashes.
+Use `--sp002` at collection and comparison. This build includes the cumulative SP-001 and SP-002 patch set. Its manifest binds both recipes, all four source patches, the Swift module, and the compiled SwiftUI and UIKit libraries. The two library hashes identify a specific build. Separate builds can have different library hashes.
 
 For a paired comparison, supply a fresh SP-001 directory with `--baseline`. The candidate and baseline share the exact Apple collection. The reader rejects different Linux environments, the same library in both arms, overlapping sample IDs and reused Linux test output. The control must pass all seven v1 probes. On the [pilot](../experiments/cohort2/README.md), it must also pass four new behaviors and reproduce only the final button absence failure in the sheet test in every sample. Any other baseline is outside this experiment. Inspect `baseline.json` alongside `report.json` and keep all unpaired results provisional.

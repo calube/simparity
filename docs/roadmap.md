@@ -15,7 +15,7 @@ Count each behavior once. Repetitions measure stability. The initial denominator
 | 0. Reproduce the Linux result | Three independent original builds and three mutated builds. Both retry tests detect the duplicate every time. | [Measured on Linux](../evidence/linux-v1/run.json) |
 | 1. Establish the Apple reference | Collect seven stable pairs on the named device profile. Both negative controls must fire on both backends. Publish the scorecard and environment details. | [Measured on PR #3 · seven stable pairs](../evidence/paired-v1/README.md) |
 | 2. Close one discrepancy | Demonstrate a failing minimal case before the fix and a passing pair after it, with the other six behaviors preserved and no false passes. | [Measured on PR #3 · 6/7 → 7/7](../evidence/sp001-paired-v1/README.md) |
-| 3. Grow coverage | Define a second cohort of at least 25 probes across five areas. Preserve the v1 scorecard and run both cohorts on the same revisions. | [Five new pilot probes](../experiments/cohort2/README.md) · Apple validation pending |
+| 3. Grow coverage | Define a second cohort of at least 25 probes across five areas. Preserve the v1 scorecard and run both cohorts on the same revisions. | [25-new-behavior candidate](../experiments/cohort2/extended.md) · paired Apple validation pending |
 | 4. Prove usefulness outside the fixture | Build three independently maintained open-source apps unchanged. Pair at least two user journeys per app, capture failures and measure time to a verified result. | Proposed |
 | 5. Serve cloud agents | Return a machine-readable result for each operation, with versioned evidence and a reason to escalate when support is unknown. Demonstrate isolated parallel jobs on separate disposable workers. | Proposed |
 

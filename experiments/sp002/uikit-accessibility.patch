@@ -1,0 +1,10 @@
+--- a/isim/frameworks/UIKit/UIAXSnapshot.m
++++ b/isim/frameworks/UIKit/UIAXSnapshot.m
+@@ -141,6 +141,7 @@ static void emit(NSMutableString *out, UIView *v, int depth, CGRect screen) {
+     [out appendFormat:@"%d\t%@\t%g\t%g\t%g\t%g\t%@\t%@\t%@\t%@\t%@%@%@%@%@\n", depth, type, r.origin.x, r.origin.y, r.size.width, r.size.height,
+         esc(ident), esc(label), esc(value), esc(placeholder), enabled ? @"e" : @"", selected ? @"s" : @"", focused ? @"f" : @"", hittable ? @"h" : @"",
+         systemAlert ? @"y" : @""];
++    if (v.accessibilityElementsHidden) return;
+     if (v == w && class_named_like(v, "IsimKeyboardWindow")) {        /* the system keyboard: a keyboard element with its keys */
+         [out appendFormat:@"%d\tkeyboard\t%g\t%g\t%g\t%g\t\t\t\t\te%@\n", depth + 1, r.origin.x, r.origin.y, r.size.width, r.size.height, hittable ? @"h" : @""];
+         for (UIView *s in v.subviews) emit(out, s, depth + 2, screen);
