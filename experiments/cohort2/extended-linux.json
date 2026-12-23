@@ -1,0 +1,228 @@
+{
+  "isolated_keys": {
+    "contract": {
+      "device": "iPhone 15",
+      "fixtures": {
+        "duplicate": "0871c08c665e1179df844b737aeefee52e9b8c39a53e1a567636323239e346ba",
+        "original": "d0ef9d1310c3511a4e7a271dcd593ae23db333b648c7b5ff60775212191e4c4b"
+      },
+      "lock_sha256": "27b39b7bca991429f200ba718504eea43b3d5cfb388ec73f211936a1339ca7c4",
+      "os_major": 18,
+      "schema": 1,
+      "suite_sha256": "5be0d6ced0629b58e9f592f0bfe01301e326fb7fae3aef61186c4aa2eb54aa45",
+      "trials": 3
+    },
+    "trials": {
+      "1-duplicate": {
+        "failed": [
+          "order.retry",
+          "ui.retry",
+          "presentation.dismissal",
+          "presentation.coverReturn"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "684929e97ab28793276b47734bde7f29cab4a2d752adc07f0ea0fbe1ea586e41",
+          "CountertopUITests.junit.xml": "ec7e1928f6f26e7507a0e20bb60ee99486e58e0a4dd90848a5f94d956f7085a7"
+        },
+        "retry_markers": [
+          "order.retry",
+          "ui.retry"
+        ],
+        "seconds": 43.379
+      },
+      "1-original": {
+        "failed": [
+          "presentation.dismissal",
+          "presentation.coverReturn"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+          "CountertopUITests.junit.xml": "46520faf0b75d0882fa737daf28f1a375a52aaafbd4150a9c14e618b92e35122"
+        },
+        "retry_markers": [],
+        "seconds": 43.514
+      },
+      "2-duplicate": {
+        "failed": [
+          "order.retry",
+          "ui.retry",
+          "presentation.dismissal",
+          "presentation.coverReturn"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+          "CountertopUITests.junit.xml": "2d5cfffbcc219941971866de643b6423fea42c1e8815e38cecfa84e5942ccee5"
+        },
+        "retry_markers": [
+          "order.retry",
+          "ui.retry"
+        ],
+        "seconds": 43.021
+      },
+      "2-original": {
+        "failed": [
+          "presentation.dismissal",
+          "presentation.coverReturn"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+          "CountertopUITests.junit.xml": "7d16002a47a1ec3bd6af5424841d896f8137942543937066323cd0604bc350b7"
+        },
+        "retry_markers": [],
+        "seconds": 43.091
+      },
+      "3-duplicate": {
+        "failed": [
+          "order.retry",
+          "ui.retry",
+          "presentation.dismissal",
+          "presentation.coverReturn"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+          "CountertopUITests.junit.xml": "6b66cc3b3b2840e1a9f95a119b7b28b3b0f367ccc18fe195c86e63c583a19d00"
+        },
+        "retry_markers": [
+          "order.retry",
+          "ui.retry"
+        ],
+        "seconds": 43.088
+      },
+      "3-original": {
+        "failed": [
+          "presentation.dismissal",
+          "presentation.coverReturn"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+          "CountertopUITests.junit.xml": "ab7af7bd98d545c85f453d2750e8a172de84eec9b8c261de7447a5b825a83f56"
+        },
+        "retry_markers": [],
+        "seconds": 42.704
+      }
+    }
+  },
+  "runtime": {
+    "clang": "Debian clang version 21.1.8 (++20251221033036+2078da43e25a-1~exp1~20251221153213.50)",
+    "device": "iPhone 15",
+    "isim": "isim 0.36.0",
+    "os_major": 18,
+    "overlay": {
+      "library_sha256": "ca2df02a0844b7598420cbf2e26a5fdaf619d040cd58b6735d742937b5f1859a",
+      "module_sha256": "e92c6a2cfb75ffdb267111a1e5b67f275788baba97e3b37a4b6bde8875c71711",
+      "name": "SP-001",
+      "patch_sha256": "fb085ceebd550c893d2e294cadba95aa4f28bc2c83ad7a5915e7887571221780",
+      "recipe_sha256": "6bcec6a22bcc190213004a1d8b976b044e11fb5ca368ff1ec0f95751452017f5"
+    },
+    "swift": "Swift 6.2.4"
+  },
+  "shared_key": {
+    "contract": {
+      "device": "iPhone 15",
+      "fixtures": {
+        "duplicate": "4ef00cfe7480fc63332d0157dcabb556601f0cb2486a74044c6be9d495b9e032",
+        "original": "d065f77bdb6585c85ef0fd89a887ac506168e598a43c0517e4b5d98c08a9fcfd"
+      },
+      "lock_sha256": "27b39b7bca991429f200ba718504eea43b3d5cfb388ec73f211936a1339ca7c4",
+      "os_major": 18,
+      "schema": 1,
+      "suite_sha256": "5be0d6ced0629b58e9f592f0bfe01301e326fb7fae3aef61186c4aa2eb54aa45",
+      "trials": 3
+    },
+    "trials": {
+      "1-duplicate": {
+        "failed": [
+          "order.retry",
+          "ui.retry",
+          "presentation.dismissal",
+          "presentation.coverReturn",
+          "storage.lastWriteWins"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+          "CountertopUITests.junit.xml": "f8c269b63c01fde59cfc46cd026fd84386b2a5729aaf3d062dee963751779e70"
+        },
+        "retry_markers": [
+          "order.retry",
+          "ui.retry"
+        ],
+        "seconds": 46.295
+      },
+      "1-original": {
+        "failed": [
+          "presentation.dismissal",
+          "presentation.coverReturn",
+          "storage.lastWriteWins"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+          "CountertopUITests.junit.xml": "5309884ee18f3596f222824fcf966ae8e22f4c6a62e46249ab0e8a133dd4b697"
+        },
+        "retry_markers": [],
+        "seconds": 46.545
+      },
+      "2-duplicate": {
+        "failed": [
+          "order.retry",
+          "ui.retry",
+          "presentation.dismissal",
+          "presentation.coverReturn",
+          "storage.lastWriteWins"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "0ff65fd36e5b5d52735a6f1432235b782d7bf6d5285274cf3d3fc5a97b3e25d8",
+          "CountertopUITests.junit.xml": "a15ef7963b11de0a9e47966bf397f8d33f7e7e600da7617a6fcba07b8f8fb8d4"
+        },
+        "retry_markers": [
+          "order.retry",
+          "ui.retry"
+        ],
+        "seconds": 45.762
+      },
+      "2-original": {
+        "failed": [
+          "presentation.dismissal",
+          "presentation.coverReturn",
+          "storage.lastWriteWins"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "99247bcae547d286fcdf83768ce9bd0d5865fc13e2682509c6202ea1a5b8edd5",
+          "CountertopUITests.junit.xml": "7a2f35f5c9d03ad437c467c890a8b647758c37ef15d9f3261129dde52b352832"
+        },
+        "retry_markers": [],
+        "seconds": 46.482
+      },
+      "3-duplicate": {
+        "failed": [
+          "order.retry",
+          "ui.retry",
+          "presentation.dismissal",
+          "presentation.coverReturn",
+          "storage.lastWriteWins"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "684929e97ab28793276b47734bde7f29cab4a2d752adc07f0ea0fbe1ea586e41",
+          "CountertopUITests.junit.xml": "a9392931b8d3327e3d573ebc454544c2e29b0581b3a13e2f7f298aff06b4accd"
+        },
+        "retry_markers": [
+          "order.retry",
+          "ui.retry"
+        ],
+        "seconds": 46.259
+      },
+      "3-original": {
+        "failed": [
+          "presentation.dismissal",
+          "presentation.coverReturn",
+          "storage.lastWriteWins"
+        ],
+        "junit_sha256": {
+          "CountertopTests.junit.xml": "ceb0d024d62a043baa4aff986e6c5b2c7f3a1b8f4da0134c1e03fdc6fbb67dbe",
+          "CountertopUITests.junit.xml": "e98b32c14e050e559b06568ef7af356860b74227f98132ed449970969e016a5d"
+        },
+        "retry_markers": [],
+        "seconds": 45.884
+      }
+    }
+  }
+}

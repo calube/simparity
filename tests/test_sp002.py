@@ -54,11 +54,39 @@ class DismissalBuild(unittest.TestCase):
                         ["XCTAssertFalse failed", "XCTAssertTrue failed"], []):
                 with self.subTest(messages=bad):
                     parse.return_value = ({}, {method: bad})
-                    with self.assertRaisesRegex(ValueError, "Stale sheet"):
+                    with self.assertRaisesRegex(ValueError, "Stale presentation"):
                         compare.validate_dismissal(baseline, Path("baseline"))
             baseline["observations"]["linux"]["presentation.dismissal"] = ["pass"] * 3
             with self.assertRaisesRegex(ValueError, "baseline changed"):
                 compare.validate_dismissal(baseline, Path("baseline"))
+
+    def test_expanded_control_requires_both_known_presentation_failures(self):
+        cases = {
+            "presentation.dismissal": "testSheetDismissal",
+            "presentation.coverReturn": "testCoverReturn",
+            "state.explicitIdentity": "testExplicitIdentity",
+        }
+        observations = {
+            "presentation.dismissal": ["fail"] * 3,
+            "presentation.coverReturn": ["fail"] * 3,
+            "state.explicitIdentity": ["pass"] * 3,
+        }
+        failures = {
+            "testSheetDismissal": ["XCTAssertFalse failed"],
+            "testCoverReturn": ["XCTAssertFalse failed"],
+        }
+        with patch.object(compare, "CASES", cases), patch.object(compare, "parse_results") as parse:
+            parse.return_value = ({}, failures)
+            compare.validate_dismissal({"observations": {"linux": observations}}, Path("baseline"))
+            self.assertEqual(parse.call_count, 12)
+            parse.return_value = ({}, {**failures, "testCoverReturn": []})
+            with self.assertRaisesRegex(ValueError, "presentation.coverReturn"):
+                compare.validate_dismissal(
+                    {"observations": {"linux": observations}}, Path("baseline"))
+            observations["presentation.coverReturn"] = ["pass"] * 3
+            with self.assertRaisesRegex(ValueError, "baseline changed"):
+                compare.validate_dismissal(
+                    {"observations": {"linux": observations}}, Path("baseline"))
 
     def test_no_same_binary_or_cross_trial_reuse(self):
         def arm(library):

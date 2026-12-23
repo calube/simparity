@@ -77,32 +77,32 @@ jobs:
           path: runs/${{ matrix.backend }}
           if-no-files-found: error
           retention-days: 14
-      - name: Collect the pilot with the same SP-001 build
+      - name: Collect cohort 2 with the same SP-001 build
         if: matrix.backend == 'linux'
         run: |
           set -eu
-          python3 experiments/cohort2/prepare.py runs/pilot
-          mkdir runs/pilot/runs
-          ln -s "$PWD/.tools" runs/pilot/.tools
-          ln -s "$PWD/runs/sp001-tools" runs/pilot/runs/sp001-tools
-          cd runs/pilot
-          python3 -m simparity run linux --sp001 --out runs/pilot-linux
+          python3 experiments/cohort2/extend.py runs/cohort2
+          mkdir runs/cohort2/runs
+          ln -s "$PWD/.tools" runs/cohort2/.tools
+          ln -s "$PWD/runs/sp001-tools" runs/cohort2/runs/sp001-tools
+          cd runs/cohort2
+          python3 -m simparity run linux --sp001 --out runs/cohort2-linux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.backend == 'linux'
         with:
-          name: pilot-linux
-          path: runs/pilot/runs/pilot-linux
+          name: cohort2-linux
+          path: runs/cohort2/runs/cohort2-linux
           if-no-files-found: error
           retention-days: 14
-      - name: Replay v1 and the pilot with the cumulative SP-002 build
+      - name: Replay v1 and cohort 2 with the cumulative SP-002 build
         if: matrix.backend == 'linux'
         run: |
           set -eu
           python3 experiments/sp002/build.py
           python3 -m simparity run linux --sp002 --out runs/sp002
-          ln -s "$PWD/runs/sp002-tools" runs/pilot/runs/sp002-tools
-          cd runs/pilot
-          python3 -m simparity run linux --sp002 --out runs/pilot-sp002
+          ln -s "$PWD/runs/sp002-tools" runs/cohort2/runs/sp002-tools
+          cd runs/cohort2
+          python3 -m simparity run linux --sp002 --out runs/cohort2-sp002
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.backend == 'linux'
         with:
@@ -113,13 +113,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.backend == 'linux'
         with:
-          name: pilot-sp002
-          path: runs/pilot/runs/pilot-sp002
+          name: cohort2-sp002
+          path: runs/cohort2/runs/cohort2-sp002
           if-no-files-found: error
           retention-days: 14
 
-  pilot-apple:
-    name: Collect Apple pilot
+  cohort2-apple:
+    name: Collect Apple cohort 2
     needs: harness
     runs-on: macos-15-intel
     timeout-minutes: 120
@@ -130,60 +130,60 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Collect six pilot samples on fresh simulators
+      - name: Collect six cohort 2 samples on fresh simulators
         run: |
-          python3 experiments/cohort2/prepare.py runs/pilot
-          cd runs/pilot
-          python3 -m simparity run apple --out runs/pilot-apple
+          python3 experiments/cohort2/extend.py runs/cohort2
+          cd runs/cohort2
+          python3 -m simparity run apple --out runs/cohort2-apple
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: pilot-apple
-          path: runs/pilot/runs/pilot-apple
+          name: cohort2-apple
+          path: runs/cohort2/runs/cohort2-apple
           if-no-files-found: error
           retention-days: 14
 
-  compare-pilot:
+  compare-cohort2:
     runs-on: ubuntu-24.04
-    needs: [collect, pilot-apple]
+    needs: [collect, cohort2-apple]
     if: always()
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 experiments/cohort2/prepare.py runs/pilot
+      - run: python3 experiments/cohort2/extend.py runs/cohort2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pilot-linux
-          path: runs/pilot/runs/pilot-linux
+          name: cohort2-linux
+          path: runs/cohort2/runs/cohort2-linux
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pilot-apple
-          path: runs/pilot/runs/pilot-apple
+          name: cohort2-apple
+          path: runs/cohort2/runs/cohort2-apple
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pilot-sp002
-          path: runs/pilot/runs/pilot-sp002
-      - name: Require every pilot probe and v1 cross-check to pass
-        working-directory: runs/pilot
+          name: cohort2-sp002
+          path: runs/cohort2/runs/cohort2-sp002
+      - name: Compare all 25 new behaviors and seven v1 cross-checks
+        working-directory: runs/cohort2
         run: |
-          python3 -m simparity compare --sp002 --linux runs/pilot-sp002 --baseline runs/pilot-linux \
-            --apple runs/pilot-apple --out runs/pilot-comparison
-      - name: Publish separate pilot results
+          python3 -m simparity compare --sp002 --linux runs/cohort2-sp002 --baseline runs/cohort2-linux \
+            --apple runs/cohort2-apple --out runs/cohort2-comparison
+      - name: Publish separate cohort 2 results
         if: always()
         run: |
-          echo '## Cohort 2 pilot · five new behaviors and seven cross-checks' >> "$GITHUB_STEP_SUMMARY"
-          if test -f runs/pilot/runs/pilot-comparison/summary.md; then
-            cat runs/pilot/runs/pilot-comparison/summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo '## Cohort 2 · 25 new behaviors and seven v1 cross-checks' >> "$GITHUB_STEP_SUMMARY"
+          if test -f runs/cohort2/runs/cohort2-comparison/summary.md; then
+            cat runs/cohort2/runs/cohort2-comparison/summary.md >> "$GITHUB_STEP_SUMMARY"
           else
-            echo 'Incomplete or invalid pilot evidence.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Incomplete or invalid cohort 2 evidence.' >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: pilot-comparison
-          path: runs/pilot/runs/pilot-comparison
+          name: cohort2-comparison
+          path: runs/cohort2/runs/cohort2-comparison
           if-no-files-found: warn
           retention-days: 14
 
