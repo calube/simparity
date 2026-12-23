@@ -1,0 +1,28 @@
+# External-app compatibility experiments
+
+Milestone 4 asks whether the measured runtime is useful outside SimParity's own fixture. An app only counts when it is independently maintained, pinned to an immutable public revision, built without source changes, and exercised through at least two paired Linux and Apple journeys. A Linux-only success is an **unverified candidate**, not parity evidence.
+
+## Candidate 1: SwiftUI View Lifecycle
+
+The first adapter targets Ole Begemann's MIT-licensed [SwiftUI View Lifecycle](https://github.com/ole/swiftui-view-lifecycle) at commit [`14f55a35db7e3845cd99b159c2d3ee41bcac023c`](https://github.com/ole/swiftui-view-lifecycle/commit/14f55a35db7e3845cd99b159c2d3ee41bcac023c). That upstream commit has 33 tracked files. The project, source revision, expected source-tree digest and file count, app output, device profile, action scripts, evidence files, and assertions are versioned in [`view-lifecycle.json`](../experiments/external/view-lifecycle.json).
+
+The adapter fails closed unless the checkout is at that exact commit, clean, free of ignored files and pre-existing build output, and still byte-and-mode identical after building and driving the app. The build runs with the measured cumulative SP-002 runtime. Public source is isolated in a disposable checkout; the harness passes arguments directly without evaluating manifest text in a shell.
+
+Two journeys are declared:
+
+1. **Conditional content:** open `if/else`, observe the switch and `on` branch, toggle once, then require the switch and branch to report `off`.
+2. **Elapsed time:** open the same screen in a fresh state, capture both timer labels, wait four seconds, then require every captured timer to advance.
+
+The first journey reproduces a user interaction already observed in the original Linux exploration. The second deliberately revisits the timer discrepancy that SP-001 repaired in the controlled fixture. The prediction is that both pass with the cumulative candidate. A build error, changed source, missing evidence, a false UI state, or a stalled timer disproves that prediction and fails the job.
+
+## Evidence states
+
+The machine-readable `result.json` never promotes a Linux observation to a paired result:
+
+| Outcome | Meaning | Credit toward M4 |
+| --- | --- | ---: |
+| `unverified_candidate` | Build and both declared Linux journeys passed; Apple reference is absent. | 0 |
+| `linux_red` | The app ran but a declared Linux assertion failed. | 0 |
+| `incomplete` | Tooling, source integrity, build, launch, or evidence collection failed. | 0 |
+
+The next experiment is an Apple adapter that drives the same pinned revision and semantic journeys on the named iPhone 15 / iOS 18 profile. Only a valid comparison of both evidence sets may credit the two journeys. Two additional independently maintained apps remain required after that pairing.

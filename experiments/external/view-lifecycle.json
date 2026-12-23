@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "id": "ole-swiftui-view-lifecycle",
+  "upstream": "https://github.com/ole/swiftui-view-lifecycle",
+  "revision": "14f55a35db7e3845cd99b159c2d3ee41bcac023c",
+  "source_sha256": "f54fc5b9c4d5a471f7d92122e1313447cec87ec721e02ccf0245584fe01ee7b5",
+  "source_file_count": 33,
+  "project": "ViewLifecycle.xcodeproj",
+  "scheme": "ViewLifecycle",
+  "app": "build/ViewLifecycle.app",
+  "build_output": "build",
+  "device": "iphone15",
+  "os_major": 18,
+  "journeys": [
+    {
+      "id": "conditional-content",
+      "script": "wait 0.5; taptext if/else; wait 0.5; dump views on.txt; tap 351 338; wait 0.5; dump views off.txt; shot off.png; quit",
+      "outputs": ["on.txt", "off.txt", "off.png"],
+      "assertions": [
+        {"type": "contains_regex", "file": "on.txt", "pattern": "_SUISwitch .* text=on$"},
+        {"type": "contains_regex", "file": "off.txt", "pattern": "_SUISwitch .* text=off$"},
+        {"type": "contains_regex", "file": "off.txt", "pattern": "UILabel .* text=off$"}
+      ]
+    },
+    {
+      "id": "elapsed-time",
+      "script": "wait 2; taptext if/else; wait 1; dump views before.txt; shot early.png; wait 4; dump views after.txt; shot delayed.png; quit",
+      "outputs": ["before.txt", "after.txt", "early.png", "delayed.png"],
+      "assertions": [
+        {"type": "contains_regex", "file": "before.txt", "pattern": "UILabel .* text=@State$"},
+        {"type": "timer_advanced", "before": "before.txt", "after": "after.txt", "minimum_count": 2}
+      ]
+    }
+  ]
+}
