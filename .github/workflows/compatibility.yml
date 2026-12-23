@@ -94,6 +94,29 @@ jobs:
           path: runs/pilot/runs/pilot-linux
           if-no-files-found: error
           retention-days: 14
+      - name: Replay v1 and the pilot with the cumulative SP-002 build
+        if: matrix.backend == 'linux'
+        run: |
+          set -eu
+          python3 experiments/sp002/build.py
+          python3 -m simparity run linux --sp002 --out runs/sp002
+          ln -s "$PWD/runs/sp002-tools" runs/pilot/runs/sp002-tools
+          cd runs/pilot
+          python3 -m simparity run linux --sp002 --out runs/pilot-sp002
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.backend == 'linux'
+        with:
+          name: sp002
+          path: runs/sp002
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.backend == 'linux'
+        with:
+          name: pilot-sp002
+          path: runs/pilot/runs/pilot-sp002
+          if-no-files-found: error
+          retention-days: 14
 
   pilot-apple:
     name: Collect Apple pilot
@@ -138,10 +161,14 @@ jobs:
         with:
           name: pilot-apple
           path: runs/pilot/runs/pilot-apple
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pilot-sp002
+          path: runs/pilot/runs/pilot-sp002
       - name: Require every pilot probe and v1 cross-check to pass
         working-directory: runs/pilot
         run: |
-          python3 -m simparity compare --sp001 --linux runs/pilot-linux \
+          python3 -m simparity compare --sp002 --linux runs/pilot-sp002 --baseline runs/pilot-linux \
             --apple runs/pilot-apple --out runs/pilot-comparison
       - name: Publish separate pilot results
         if: always()
@@ -185,11 +212,22 @@ jobs:
         run: |
           python3 -m simparity compare --sp001 --linux runs/sp001 --stock runs/linux \
             --apple runs/apple --out runs/comparison
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sp002
+          path: runs/sp002
+      - name: Require the same seven passes with the SP-002 build
+        run: |
+          python3 -m simparity compare --sp002 --linux runs/sp002 --baseline runs/sp001 \
+            --apple runs/apple --out runs/comparison/sp002
       - name: Publish scorecard
         if: always()
         run: |
           if test -f runs/comparison/summary.md; then
             cat runs/comparison/summary.md >> "$GITHUB_STEP_SUMMARY"
+            if test -f runs/comparison/sp002/summary.md; then
+              cat runs/comparison/sp002/summary.md >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             echo 'No valid score. Review collection and evidence errors.' >> "$GITHUB_STEP_SUMMARY"
           fi

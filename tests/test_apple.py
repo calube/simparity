@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from simparity import apple
+from simparity import apple, collect
 
 UDID = "9115DB69-71DF-47F2-A65E-F5B16EDCDC48"
 MODEL = "com.apple.CoreSimulator.SimDeviceType.iPhone-15"
@@ -60,11 +60,35 @@ class ResultParsing(unittest.TestCase):
             self.assertEqual(len(failures[name]), 2)
             self.assertEqual(sum(m.endswith(" - retry.orderCount") for m in failures[name]), 1)
 
+        for probe in collect.MUTATION["must_fail"]:
+            self.assertTrue(collect.retry_control("apple", probe, failures[collect.CASES[probe]]))
+
     def test_preserves_negative_control_and_skips(self):
         tree = report(case(), case("testBug", "Failed", [MESSAGE]), case("testPending", "Skipped"))
         outcomes, failures = apple.parse_results(tree)
         self.assertEqual(outcomes, {"testRetry": "pass", "testBug": "fail", "testPending": "skip"})
         self.assertEqual(failures, {"testBug": [MESSAGE]})
+
+    def test_failure_must_agree_with_its_enclosing_xcode_groups(self):
+        for group in ("Test Plan", "Unit test bundle", "UI test bundle", "Test Suite"):
+            for status, child in (
+                ("Failed", case()), ("Skipped", case()), ("Unknown", case()),
+                ("Passed", case(status="Failed", messages=[MESSAGE])),
+            ):
+                with self.subTest(group=group, status=status):
+                    node = {"nodeType": group, "result": status, "children": [child]}
+                    # A different failure elsewhere in the plan cannot explain this group.
+                    sibling = case("testOther", "Failed", [MESSAGE])
+                    with self.assertRaisesRegex(RuntimeError, "XCResult group"):
+                        apple.parse_results({"testNodes": [sibling, node]})
+
+    def test_skipped_group_and_mixed_plan_keep_skipped_cases(self):
+        skipped = {"nodeType": "Test Suite", "result": "Skipped",
+                   "children": [case("testSkipped", "Skipped")]}
+        data = report(case(), skipped)
+        data["testNodes"][0]["result"] = "Passed"
+        results, _ = apple.parse_results(data)
+        self.assertEqual(results, {"testRetry": "pass", "testSkipped": "skip"})
 
     def test_malformed_or_ambiguous_runs_cannot_count_as_assertions(self):
         for data in [
@@ -129,6 +153,12 @@ class SimulatorRun(unittest.TestCase):
 
     def execute(self):
         return apple.run(self.project, self.output, "iPhone 15", 18)
+
+    def test_rejects_conflicting_xcresult_os_version_even_if_build_matches(self):
+        self.data["devices"][0]["osVersion"] = "26.0"
+        with self.assertRaisesRegex(RuntimeError, "XCResult device"):
+            self.execute()
+        self.assertEqual(self.calls[-1], ["xcrun", "simctl", "delete", UDID])
 
     def test_success_records_runtime_and_deletes_only_the_new_simulator(self):
         self.assertEqual(self.execute(), {"testRetry": "pass"})

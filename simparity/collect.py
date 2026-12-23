@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import platform
+import re
 import tempfile
 import time
 import uuid
@@ -84,6 +85,20 @@ def raw_hashes(path, backend):
     return {f: digest((path / f).read_bytes()) for f in raw_files(backend)}
 
 
+def retry_control(backend, probe, messages):
+    # The same marker on a different assertion (or zero orders) cannot
+    # demonstrate that retrying created a second order.
+    expected = {
+        "order.retry": 'XCTAssertEqual failed: ("2") is not equal to ("1")',
+        "ui.retry": "XCTAssertTrue failed",
+    }[probe]
+    suffix = " - " + MUTATION["message"]
+    marked = [msg.rstrip() for msg in messages if msg.rstrip().endswith(suffix)]
+    if backend == "apple":
+        marked = [re.sub(r"^\w+\.swift:\d+: ", "", msg) for msg in marked]
+    return marked == [expected + suffix]
+
+
 def inspect(path, backend):
     meta = read(path / f"{backend}.json")
     require(meta.get("device") == SUITE["device"], "Model mismatch")
@@ -101,6 +116,7 @@ def inspect(path, backend):
                                               "runtime_build", "architecture", "udid"))
                 and device["platform"] == "iOS Simulator" and device["modelName"] == meta["device"]
                 and device["deviceId"].upper() == meta["udid"]
+                and device.get("osVersion") == meta["runtime_version"]
                 and device["osBuildNumber"] == meta["runtime_build"]
                 and device["architecture"] == meta["architecture"]
                 and meta["failure_messages"] == messages, "Invalid Apple destination or failures")
@@ -110,9 +126,14 @@ def inspect(path, backend):
     return {key: results[name] for key, name in CASES.items()}, messages, version
 
 
-def collect(backend, out, *, sp001=False):
-    require(not sp001 or backend == "linux", "SP-001 requires Linux")
+def check_backend(backend, sp001, sp002):
     require(backend in {"linux", "apple"}, "Unknown backend")
+    require(not (sp001 and sp002), "Choose one Linux build")
+    require(not (sp001 or sp002) or backend == "linux", "Overlays require Linux")
+
+
+def collect(backend, out, *, sp001=False, sp002=False):
+    check_backend(backend, sp001, sp002)
     adapter = linux if backend == "linux" else apple
     identity = contract()
     if backend == "linux":
@@ -142,7 +163,7 @@ def collect(backend, out, *, sp001=False):
                     file.write_bytes(data)
                 start = time.monotonic()
                 adapter.run(project, dest, SUITE["device"], SUITE["os_major"],
-                            **({"sp001": True} if sp001 else {}))
+                            **({"sp001": sp001, "sp002": sp002} if backend == "linux" else {}))
                 row["seconds"] = round(time.monotonic() - start, 3)
             statuses, _, _ = inspect(dest, backend)
             row.update(results=statuses, files=raw_hashes(dest, backend))
@@ -152,8 +173,9 @@ def collect(backend, out, *, sp001=False):
     return report
 
 
-def load(out, backend, *, sp001=False):
+def load(out, backend, *, sp001=False, sp002=False):
     """Re-read raw evidence and verify source, environment, identity and completeness."""
+    check_backend(backend, sp001, sp002)
     report = read(out / "run.json")
     require(report["complete"] is True and report["backend"] == backend, "Wrong or incomplete run")
     require(report["contract"] == contract(), "Suite, source, profile or toolchain pin mismatch")
@@ -177,8 +199,8 @@ def load(out, backend, *, sp001=False):
         seen.add(identity)
         statuses, messages, version = inspect(dest, backend)
         if backend == "linux":
-            if sp001:
-                overlay.check_record(version.get("overlay"))
+            if sp001 or sp002:
+                overlay.check_record(version.get("overlay"), sp002=sp002)
             else:
                 require("overlay" not in version, "Unexpected Linux overlay")
         require(statuses == sample["results"], f"Inconsistent outcomes: {key}")
@@ -186,10 +208,7 @@ def load(out, backend, *, sp001=False):
         per_trial[key] = statuses
         if key.endswith("-duplicate"):
             for probe in MUTATION["must_fail"]:
-                # Only the XCTest assertion description identifies the control.
-                # Compared values and other assertion names may contain the marker.
-                matched = any(msg.rstrip().endswith(" - " + MUTATION["message"])
-                              for msg in messages.get(CASES[probe], []))
+                matched = retry_control(backend, probe, messages.get(CASES[probe], []))
                 require(statuses[probe] == "fail" and matched, f"Negative control missed: {probe}")
             require(statuses["order.distinct"] == "pass", "Independent control failed")
         else:

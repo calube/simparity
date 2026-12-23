@@ -39,6 +39,11 @@ def prepare(out, *, inject=False):
     shutil.copyfile(ROOT / "toolchain.lock.json", out / "toolchain.lock.json")
     shutil.copytree(ROOT / "experiments/sp001", out / "experiments/sp001")
 
+    for name in ("build.py", "on-dismiss.patch"):
+        dest = out / "experiments/sp002" / name
+        dest.parent.mkdir(exist_ok=True)
+        shutil.copyfile(ROOT / "experiments/sp002" / name, dest)
+
     app = project / "Countertop/CountertopApp.swift"
     views = project / "Countertop/SwiftUIProbes.swift"
     tests = project / "CountertopUITests/CountertopUITests.swift"
