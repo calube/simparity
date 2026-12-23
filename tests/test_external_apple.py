@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from simparity import external_apple
 
@@ -25,6 +26,14 @@ def sample():
 
 
 class ViewLifecycleReferenceTests(unittest.TestCase):
+    def test_workflow_retains_reference_after_the_fixed_gates(self):
+        workflow = (external_apple.ROOT / ".github/workflows/compatibility.yml").read_text()
+        job = workflow.split("\n  external-view-lifecycle-apple:\n", 1)[1]
+        self.assertIn("needs: [collect, compare, compare-cohort2]", job)
+        run = job.index("python3 -m simparity.external_apple")
+        save = job.index("name: external-view-lifecycle-apple")
+        self.assertIn("if: always()", job[run:save])
+
     def test_maps_both_real_test_methods_to_the_manifest_ids(self):
         self.assertEqual(external_apple.validate_xcresult(sample(), 0, UDID, RUNTIME), {
             "conditional-content": "pass", "elapsed-time": "pass",
@@ -56,3 +65,19 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         self.assertEqual(external_apple.validate_xcresult(report, 65, UDID, RUNTIME), {
             "conditional-content": "pass", "elapsed-time": "fail",
         })
+
+    def test_same_method_name_in_a_different_xctest_class_is_rejected(self):
+        report = sample()
+        test = report["testNodes"][0]["children"][0]
+        test["nodeIdentifier"] = test["nodeIdentifier"].replace("ViewLifecycleUITests", "OtherUITests")
+        with self.assertRaisesRegex(RuntimeError, "Unexpected external XCTest identifier"):
+            external_apple.validate_xcresult(report, 0, UDID, RUNTIME)
+
+    def test_cli_distinguishes_a_valid_red_reference_from_incomplete_evidence(self):
+        args = ["external_apple", "--manifest", "manifest", "--checkout", "checkout", "--out", "out"]
+        with patch("sys.argv", args), patch.object(external_apple.external, "load_manifest"), \
+                patch.object(external_apple, "run") as collect, patch("builtins.print"):
+            collect.return_value = {"journeys": {"conditional-content": "pass", "elapsed-time": "fail"}}
+            self.assertEqual(external_apple.main(), 1)
+            collect.side_effect = RuntimeError("build failed")
+            self.assertEqual(external_apple.main(), 2)

@@ -25,4 +25,4 @@ The machine-readable `result.json` never promotes a Linux observation to a paire
 | `linux_red` | The app ran but a declared Linux assertion failed. | 0 |
 | `incomplete` | Tooling, source integrity, build, launch, or evidence collection failed. | 0 |
 
-The next experiment is an Apple adapter that drives the same pinned revision and semantic journeys on the named iPhone 15 / iOS 18 profile. Only a valid comparison of both evidence sets may credit the two journeys. Two additional independently maintained apps remain required after that pairing.
+The Apple job starts after the Linux job and both fixed comparisons finish successfully. It builds the same pinned revision, installs the app on a fresh iPhone 15 / iOS 18 simulator, and runs two XCUITests from a separate host. It keeps the XCTest bundle, recorded switch and timer snapshots, and the portable XCTest export. A single valid reference sample establishes feasibility. Stable paired results still require three valid samples on each platform under the same contract, and M4 requires two additional apps.

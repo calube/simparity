@@ -8,6 +8,8 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import time
 from uuid import UUID, uuid4
@@ -20,6 +22,13 @@ PROBE = ROOT / "experiments/external/ViewLifecycleUITests.swift"
 BUNDLE_ID = "net.oleb.ViewLifecycle"
 DEVICE = "iPhone 15"
 TESTS = {"testConditionalContent": "conditional-content", "testElapsedTime": "elapsed-time"}
+
+
+def _test_identifiers(nodes):
+    for node in nodes:
+        if node["nodeType"] == "Test Case":
+            yield node["nodeIdentifier"].removesuffix("()")
+        yield from _test_identifiers(node.get("children", []))
 
 
 def validate_xcresult(report: dict, exit_code: int, udid: str, runtime: dict) -> dict:
@@ -36,6 +45,9 @@ def validate_xcresult(report: dict, exit_code: int, udid: str, runtime: dict) ->
     outcomes, failures = apple.parse_results(report)
     if set(outcomes) != TESTS.keys() or "skip" in outcomes.values():
         raise RuntimeError("Incomplete external XCTest journey inventory")
+    identifiers = set(_test_identifiers(report["testNodes"]))
+    if identifiers != {f"ViewLifecycleUITests/{method}" for method in TESTS}:
+        raise RuntimeError("Unexpected external XCTest identifier")
     if exit_code != (65 if failures else 0):
         raise RuntimeError("External XCTest assertions disagree with xcodebuild exit status")
     return {TESTS[test]: outcome for test, outcome in outcomes.items()}
@@ -107,6 +119,8 @@ def run(manifest: dict, checkout: Path, output: Path) -> dict:
         (output / "tests.json").write_text(raw)
         report = json.loads(raw)
         outcomes = validate_xcresult(report, code, udid, runtime)
+        apple._invoke(["xcrun", "xcresulttool", "export", "attachments",
+                       "--path", bundle, "--output-path", output / "attachments"])
         if external.verify_checkout(checkout, manifest) != source:
             raise RuntimeError("ViewLifecycle source changed during reference collection")
         result = {
@@ -118,19 +132,29 @@ def run(manifest: dict, checkout: Path, output: Path) -> dict:
             "test_exit": code, "build_seconds": build_seconds, "test_seconds": test_seconds,
             "journeys": outcomes,
         }
-        (output / "result.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
-        return result
     finally:
         with suppress(RuntimeError):
             apple._invoke([*simctl, "shutdown", udid])
         apple._invoke([*simctl, "delete", udid])
+    (output / "result.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    return result
 
 
-if __name__ == "__main__":
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--checkout", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    result = run(external.load_manifest(args.manifest), args.checkout, args.out)
+    try:
+        result = run(external.load_manifest(args.manifest), args.checkout, args.out)
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError,
+            subprocess.SubprocessError) as exc:
+        print(f"Incomplete ViewLifecycle Apple evidence: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(result, sort_keys=True))
+    return 1 if "fail" in result["journeys"].values() else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

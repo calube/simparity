@@ -20,11 +20,11 @@ final class ViewLifecycleUITests: XCTestCase {
     func testElapsedTime() throws {
         let (app, _) = try openIfElse()
         Thread.sleep(forTimeInterval: 1)
-        let start = try lifecycleCard(in: app)
+        let start = try timers(in: app)
         Thread.sleep(forTimeInterval: 4)
-        let end = try lifecycleCard(in: app)
-        let timers = ["@State": [start.state, end.state], "onAppear": [start.appearance, end.appearance]]
-        try retain(timers, named: "elapsed-time")
+        let end = try timers(in: app)
+        let observations = ["@State": [start.state, end.state], "onAppear": [start.appearance, end.appearance]]
+        try retain(observations, named: "elapsed-time")
         XCTAssertGreaterThan(end.state, start.state, "viewLifecycle.stateTimer")
         XCTAssertGreaterThan(end.appearance, start.appearance, "viewLifecycle.appearanceTimer")
     }
@@ -42,7 +42,7 @@ final class ViewLifecycleUITests: XCTestCase {
         guard let value = toggle.value as? String, ["0", "1"].contains(value) else {
             throw ObservationError.switchUnavailable
         }
-        return ConditionalState(switchOn: value == "1", branch: try lifecycleCard(in: app).branch)
+        return ConditionalState(switchOn: value == "1", branch: try monitorLabels(in: app).branch)
     }
 
     @MainActor
@@ -62,17 +62,24 @@ final class ViewLifecycleUITests: XCTestCase {
     }
 
     @MainActor
-    private func lifecycleCard(in app: XCUIApplication) throws -> Card {
+    private func monitorLabels(in app: XCUIApplication) throws -> (branch: String, state: String, appearance: String) {
         let labels = app.staticTexts.allElementsBoundByIndex.map(\.label)
         let states = labels.indices.filter { labels[$0] == "@State" }
         guard states.count == 1, let index = states.first, index > 0,
               index + 4 < labels.count, labels[index + 2] == "onAppear",
-              labels[index + 4] == "onDisappear", ["on", "off"].contains(labels[index - 1]),
-              let state = seconds(labels[index + 1]),
-              let appearance = seconds(labels[index + 3]) else {
+              labels[index + 4] == "onDisappear" else {
             throw ObservationError.lifecycleCardUnavailable
         }
-        return Card(branch: labels[index - 1], state: state, appearance: appearance)
+        return (labels[index - 1], labels[index + 1], labels[index + 3])
+    }
+
+    @MainActor
+    private func timers(in app: XCUIApplication) throws -> (state: Int, appearance: Int) {
+        let labels = try monitorLabels(in: app)
+        guard let state = seconds(labels.state), let appearance = seconds(labels.appearance) else {
+            throw ObservationError.lifecycleCardUnavailable
+        }
+        return (state, appearance)
     }
 
     private func seconds(_ label: String) -> Int? {
@@ -82,12 +89,6 @@ final class ViewLifecycleUITests: XCTestCase {
               components[1].count == 2, let seconds = Int(components[1]), (0..<60).contains(seconds),
               minutes <= (Int.max - seconds) / 60 else { return nil }
         return minutes * 60 + seconds
-    }
-
-    private struct Card {
-        let branch: String
-        let state: Int
-        let appearance: Int
     }
 
     private struct ConditionalState: Codable, Equatable {
