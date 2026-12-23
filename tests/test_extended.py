@@ -62,6 +62,9 @@ class Extended(unittest.TestCase):
 
     def test_ci_collects_the_expanded_cohort_once_per_backend(self):
         workflow = (collect.ROOT / ".github/workflows/compatibility.yml").read_text()
+        apple_job = workflow.split("  cohort2-apple:\n", 1)[1].split(
+            "\n  compare-cohort2:\n", 1)[0]
+        self.assertIn("timeout-minutes: 135", apple_job)
         self.assertEqual(workflow.count("experiments/cohort2/extend.py runs/cohort2"), 3)
         self.assertEqual(workflow.count("python3 -m simparity run apple --out runs/cohort2-apple"), 1)
         self.assertEqual(workflow.count("python3 -m simparity run linux --sp001 --out runs/cohort2-linux"), 1)

@@ -122,7 +122,8 @@ jobs:
     name: Collect Apple cohort 2
     needs: harness
     runs-on: macos-15-intel
-    timeout-minutes: 120
+    # Six 1,200-second process watchdogs plus setup and artifact upload.
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
