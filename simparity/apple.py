@@ -45,6 +45,7 @@ def _parse_tree(nodes):
     outcomes, failures = {}, {}
 
     def visit(node, owner=None):
+        subtree = set()
         kind = node["nodeType"]
         if kind == "Test Case":
             name = node["nodeIdentifier"].rsplit("/", 1)[-1].removesuffix("()")
@@ -53,6 +54,7 @@ def _parse_tree(nodes):
             if node.get("result") not in statuses:
                 raise RuntimeError(f"Indeterminate result for {name}")
             outcomes[name] = statuses[node["result"]]
+            subtree.add(outcomes[name])
             owner = name
         elif kind in ("Repetition", "Test Case Run"):
             raise RuntimeError("Ambiguous XCResult with multiple executions")
@@ -63,7 +65,17 @@ def _parse_tree(nodes):
                 raise RuntimeError(f"Non-assertion failure in XCResult: {message[:200]}")
             failures.setdefault(owner, []).append(message)
         for child in node.get("children", []):
-            visit(child, owner)
+            subtree.update(visit(child, owner))
+        if kind in ("Test Plan", "Unit test bundle", "UI test bundle", "Test Suite"):
+            # Check only this subtree. A failed sibling can already account
+            # for exit 65, masking a suite error or a stale aggregate result.
+            if "result" in node:
+                expected = "Failed" if "fail" in subtree else "Passed"
+                if subtree == {"skip"}:
+                    expected = "Skipped"
+                if not subtree or node["result"] != expected:
+                    raise RuntimeError(f"XCResult group disagrees with its test cases: {kind}")
+        return subtree
 
     for node in nodes:
         visit(node)
@@ -166,7 +178,8 @@ def _run(project, output, device, os_major):
         report = json.loads(raw)
         actual, = report["devices"]
         if (actual["platform"] != "iOS Simulator" or actual["deviceId"].upper() != udid
-                or actual["modelName"] != device or actual["osBuildNumber"] != runtime["buildversion"]):
+                or actual["modelName"] != device or actual.get("osVersion") != runtime["version"]
+                or actual["osBuildNumber"] != runtime["buildversion"]):
             raise RuntimeError("XCResult device does not match the requested simulator")
         results, failures = parse_results(report)
         if code != (65 if failures else 0):

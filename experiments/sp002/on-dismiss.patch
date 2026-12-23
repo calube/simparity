@@ -1,0 +1,15 @@
+--- a/isim/swift/overlays/SwiftUI/Presentation.swift
++++ b/isim/swift/overlays/SwiftUI/Presentation.swift
+@@ -143,10 +143,9 @@
+                     state.controller = nil
+                     (hc as? _SUIPresentedHostingController)?.onUIKitDismiss = nil
+                     if state.zoomSource != nil, case .zoom(let key) = state.transition.kind, let src = _ZoomSources.views[key]?.view, src.window != nil {
+-                        _zoomOut(hc.view, to: src.convert(src.bounds, to: nil)) { hc.dismiss(animated: false, completion: nil) }
+-                    } else { hc.dismiss(animated: true, completion: nil) }
++                        _zoomOut(hc.view, to: src.convert(src.bounds, to: nil)) { hc.dismiss(animated: false, completion: onDismiss) }
++                    } else { hc.dismiss(animated: true, completion: onDismiss) }
+                     state.zoomSource = nil
+-                    onDismiss?()
+                 }
+             }
+             return node

@@ -122,6 +122,22 @@ class Evidence(unittest.TestCase):
                         self.check()
             xml.write_text(original)
 
+    def test_control_marker_on_another_assertion_is_invalid(self):
+        sample = self.data / "1-duplicate"
+        for probe, suite, old, new in (
+            ("order.retry", "CountertopTests", "&quot;2&quot;", "&quot;0&quot;"),
+            ("ui.retry", "CountertopUITests", "XCTAssertTrue failed - ", "XCTFail failed - "),
+        ):
+            with self.subTest(probe=probe):
+                path = sample / f"{suite}.junit.xml"
+                original = path.read_text()
+                self.assertIn(old, original)
+                path.write_text(original.replace(old, new))
+                self.run["samples"][sample.name]["files"] = collect.raw_hashes(sample, "linux")
+                with self.assertRaisesRegex(ValueError, f"Negative control missed: {probe}"):
+                    self.check()
+                path.write_text(original)
+
     def test_control_drift_is_not_a_valid_pair(self):
         sample = self.data / "2-duplicate"
         xml = sample / "CountertopUITests.junit.xml"
@@ -181,7 +197,10 @@ class Evidence(unittest.TestCase):
                 node = {"nodeType": "Test Case", "nodeIdentifier": f"T/{method}()",
                         "result": "Failed" if broken else "Passed"}
                 if broken:
-                    message = "XCTAssertEqual failed - retry.orderCount"
+                    message = ('CountertopTests.swift:20: XCTAssertEqual failed: '
+                               '("2") is not equal to ("1") - retry.orderCount'
+                               if probe == "order.retry" else
+                               "CountertopUITests.swift:16: XCTAssertTrue failed - retry.orderCount")
                     node["children"] = [{"nodeType": "Failure Message", "name": message}]
                     errors[method] = [message]
                 nodes.append(node)
@@ -216,6 +235,58 @@ class Evidence(unittest.TestCase):
         self.assertEqual(after["versions"]["linux"]["overlay"]["name"], "SP-001")
         self.assertEqual(gate("no-patch", self.data, self.data), 2)
         self.assertEqual(gate("no-stock", candidate, candidate), 2)
+
+        # Keep the marker and consistent Apple hashes, but swap the failed assertion.
+        sample = target / "1-duplicate"
+        saved = {p: p.read_text() for p in (sample / "tests.json", sample / "apple.json")}
+        for old in ("XCTAssertTrue", "XCTAssertEqual"):
+            with self.subTest(assertion=old):
+                for path, content in saved.items():
+                    path.write_text(content.replace(old, "XCTFail"))
+                self.run["samples"][sample.name]["files"] = collect.raw_hashes(sample, "apple")
+                collect.write(target / "run.json", self.run)
+                self.assertEqual(gate("wrong-" + old, self.data, candidate), 2)
+        for path, content in saved.items():
+            path.write_text(content)
+        self.run["samples"][sample.name]["files"] = collect.raw_hashes(sample, "apple")
+        collect.write(target / "run.json", self.run)
+
+        # A matching build number cannot excuse an inconsistent OS version.
+        sample = target / "2-original"
+        exported = sample / "tests.json"
+        saved = exported.read_bytes()
+        devices = collect.read(exported)
+        devices["devices"][0]["osVersion"] = "26.0"
+        collect.write(exported, devices)
+        self.run["samples"][sample.name]["files"] = collect.raw_hashes(sample, "apple")
+        collect.write(target / "run.json", self.run)
+        self.assertEqual(gate("wrong-os", self.data, candidate), 2)
+        self.assertFalse((self.root / "wrong-os/report.json").exists())
+        exported.write_bytes(saved)
+        self.run["samples"][sample.name]["files"] = collect.raw_hashes(sample, "apple")
+        collect.write(target / "run.json", self.run)
+
+        # A producer can report a suite-level failure or skip even when all
+        # expected methods are present. Never lose it when scoring the cases.
+        for tag in ("failure", "skipped"):
+            with self.subTest(tag=tag):
+                invalid = self.root / ("orphan-" + tag)
+                shutil.copytree(candidate, invalid)
+                sample = invalid / "1-original"
+                junit = sample / "CountertopTests.junit.xml"
+                tree = ElementTree.parse(junit)
+                root = tree.getroot()
+                suite = root.find("testsuite")
+                count = "failures" if tag == "failure" else "skipped"
+                for node in (root, suite):
+                    node.set(count, "1")
+                ElementTree.SubElement(suite, tag, message="fixture setup")
+                tree.write(junit)
+                manifest = collect.read(invalid / "run.json")
+                manifest["samples"][sample.name]["files"] = collect.raw_hashes(sample, "linux")
+                collect.write(invalid / "run.json", manifest)
+                self.assertEqual(gate("bad-" + tag, self.data, invalid), 2)
+                self.assertFalse((self.root / ("bad-" + tag) / "report.json").exists())
 
         # A missing label still scores as a Linux gap, but cannot reproduce
         # the specific stock timer stall that SP-001 is meant to fix.

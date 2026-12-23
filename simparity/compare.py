@@ -1,5 +1,6 @@
 """Measure agreement on a fixed set of behaviors. No denominator changes for missing probes."""
 from collections import Counter
+from uuid import UUID
 from .collect import CASES, ROOT, SUITE, VARIANTS, contract, load, read, require
 from .linux import parse_results
 
@@ -49,12 +50,13 @@ def compare(linux, apple):
     }
 
 
-def report(linux_path, apple_path, *, sp001=False):
-    require(not sp001 or linux_path is not None, "SP-001 requires Linux evidence")
+def report(linux_path, apple_path, *, sp001=False, sp002=False):
+    require(not (sp001 or sp002) or linux_path is not None, "Overlays require Linux evidence")
     observations, versions = {}, {}
     for backend, path in [("linux", linux_path), ("apple", apple_path)]:
         if path is not None:
-            observations[backend], versions[backend] = load(path, backend, sp001=sp001 and backend == "linux")
+            observations[backend], versions[backend] = load(
+                path, backend, sp001=sp001 and backend == "linux", sp002=sp002 and backend == "linux")
     result = compare(observations.get("linux"), observations.get("apple"))
     return {**result, "versions": versions, "contract": contract(), "observations": observations}
 
@@ -75,6 +77,43 @@ def validate_stock(stock, linux_path):
                     f"Stock timer stall not reproduced: {key}")
 
 
+def validate_builds(before, after, left, right):
+    """A runtime comparison needs separate samples on matching profiles."""
+    old, new = (dict(run["versions"]["linux"]) for run in (before, after))
+    require(old.pop("overlay")["library_sha256"] != new.pop("overlay")["library_sha256"],
+            "Baseline and candidate have the same library")
+    require(old == new, "Linux environment changed between builds")
+
+    def identities(path):
+        samples = read(path / "run.json")["samples"].values()
+        # The overlay manifest differs even when the test output was copied.
+        outputs = {tuple(sorted((k, v) for k, v in row["files"].items() if k != "linux.json"))
+                   for row in samples}
+        return {UUID(row["id"]) for row in samples}, outputs
+
+    old_ids, old_outputs = identities(left)
+    new_ids, new_outputs = identities(right)
+    require(old_ids.isdisjoint(new_ids), "Linux samples reused across builds")
+    require(old_outputs.isdisjoint(new_outputs), "Linux evidence reused across builds")
+
+
+def validate_dismissal(before, linux_path):
+    """SP-001 must reproduce the pilot's one stale button and preserve v1."""
+    sheet = "presentation.dismissal"
+    for probe in CASES:
+        expected = "fail" if probe == sheet else "pass"
+        require(before["observations"]["linux"][probe] == [expected] * SUITE["trials"],
+                f"SP-001 baseline changed: {probe}")
+    if sheet in CASES:
+        # testSheetDismissal has only one XCTAssertFalse, after sheet.callback.
+        for trial in range(1, SUITE["trials"] + 1):
+            for variant in VARIANTS:
+                key = f"{trial}-{variant}"
+                _, failures = parse_results(linux_path / key)
+                require(failures.get(CASES[sheet]) == ["XCTAssertFalse failed"],
+                        f"Stale sheet not reproduced: {key}")
+
+
 def markdown(data):
     def display(number):
         return "unmeasured" if number is None else f"{number:.1%}"
@@ -87,7 +126,8 @@ def markdown(data):
         "| Probe | Linux | Apple | Classification |", "| --- | --- | --- | --- |",
     ]
     if data.get("versions", {}).get("linux", {}).get("overlay"):
-        lines.insert(2, "**Linux runtime** · isim 0.36.0 with the SP-001 SwiftUI patch  ")
+        name = data["versions"]["linux"]["overlay"]["name"]
+        lines.insert(2, f"**Linux runtime** · isim 0.36.0 with the {name} SwiftUI patch  ")
     for key, row in data["rows"].items():
         lines.append(f"| `{key}` | {row['linux']} | {row['apple']} | {row['result']} |")
     return "\n".join(lines) + "\n"
