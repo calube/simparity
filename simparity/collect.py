@@ -132,6 +132,11 @@ def check_backend(backend, sp001, sp002):
     require(not (sp001 or sp002) or backend == "linux", "Overlays require Linux")
 
 
+def apple_test_timeout():
+    """Keep the larger cohort's process watchdog separate from XCTest deadlines."""
+    return 1200 if SUITE.get("version") == "2-exploratory" else 900
+
+
 def collect(backend, out, *, sp001=False, sp002=False):
     check_backend(backend, sp001, sp002)
     adapter = linux if backend == "linux" else apple
@@ -162,8 +167,11 @@ def collect(backend, out, *, sp001=False, sp002=False):
                     file.parent.mkdir(parents=True, exist_ok=True)
                     file.write_bytes(data)
                 start = time.monotonic()
-                adapter.run(project, dest, SUITE["device"], SUITE["os_major"],
-                            **({"sp001": sp001, "sp002": sp002} if backend == "linux" else {}))
+                # The expanded 32-method suite completed 26 methods under the
+                # v1 watchdog. Probe and assertion deadlines remain unchanged.
+                options = ({"sp001": sp001, "sp002": sp002} if backend == "linux" else
+                           {"test_timeout": apple_test_timeout()})
+                adapter.run(project, dest, SUITE["device"], SUITE["os_major"], **options)
                 row["seconds"] = round(time.monotonic() - start, 3)
             statuses, _, _ = inspect(dest, backend)
             row.update(results=statuses, files=raw_hashes(dest, backend))

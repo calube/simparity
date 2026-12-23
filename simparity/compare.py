@@ -101,9 +101,7 @@ def validate_dismissal(before, linux_path):
     """SP-001 must reproduce the known stale presentation buttons and nothing else."""
     sheet = "presentation.dismissal"
     cover = "presentation.coverReturn"
-    expected_failures = {sheet}
-    if cover in CASES:
-        expected_failures.add(cover)
+    expected_failures = {probe for probe in (sheet, cover) if probe in CASES}
     for probe in CASES:
         expected = "fail" if probe in expected_failures else "pass"
         require(before["observations"]["linux"][probe] == [expected] * SUITE["trials"],

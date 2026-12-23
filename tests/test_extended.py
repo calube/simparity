@@ -28,9 +28,12 @@ class Extended(unittest.TestCase):
         measured = collect.read(collect.ROOT / "experiments/cohort2/extended-linux.json")
         replay = subprocess.run(
             [sys.executable, "-c",
-             "import json; from simparity.collect import contract; print(json.dumps(contract()))"],
+             "import json; from simparity.collect import contract, apple_test_timeout; "
+             "print(json.dumps({'contract': contract(), 'timeout': apple_test_timeout()}))"],
             cwd=self.out, capture_output=True, text=True, timeout=15, check=True)
-        self.assertEqual(json.loads(replay.stdout), measured["isolated_keys"]["contract"])
+        generated = json.loads(replay.stdout)
+        self.assertEqual(generated["contract"], measured["isolated_keys"]["contract"])
+        self.assertEqual(generated["timeout"], 1200)
         self.assertEqual(suite["version"], "2-exploratory")
         for key in ("device", "os_major", "trials", "mutation"):
             self.assertEqual(suite[key], original[key])

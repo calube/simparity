@@ -113,6 +113,7 @@ class SimulatorRun(unittest.TestCase):
         self.code = 0
         self.device_id = UDID
         self.calls = []
+        self.test_timeout = 900
         self.timeout = False
         self.catalog = {"runtimes": [runtime("18.2"), runtime("26.0"), runtime("18.6", False),
                                      runtime("18.7", name="iPhone 16"), runtime()]}
@@ -137,6 +138,7 @@ class SimulatorRun(unittest.TestCase):
                 self.assertIn(args[2], ["shutdown", "delete"])
                 self.assertEqual(args[3:], [UDID])
         elif args[:2] == ["xcodebuild", "test"]:
+            self.assertEqual(kwargs["timeout"], self.test_timeout)
             if self.timeout:
                 raise subprocess.TimeoutExpired(args, kwargs["timeout"])
             self.assertIn("platform=iOS Simulator,id=" + UDID, args)
@@ -166,6 +168,7 @@ class SimulatorRun(unittest.TestCase):
         meta = json.loads((self.output / "apple.json").read_text())
         self.assertEqual(meta["xcode_build"], "16F6")
         self.assertEqual(meta["runtime_version"], "18.5")
+        self.assertEqual(meta["test_timeout_seconds"], 900)
         self.assertEqual(json.loads((self.output / "tests.json").read_text()), self.data)
         with self.assertRaisesRegex(RuntimeError, "fresh"):
             self.execute()
@@ -212,6 +215,14 @@ class SimulatorRun(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "timed out"):
             self.execute()
         self.assertEqual(self.calls[-1], ["xcrun", "simctl", "delete", UDID])
+
+    def test_explicit_command_watchdog_does_not_change_test_arguments(self):
+        self.test_timeout = 1200
+        self.assertEqual(apple.run(self.project, self.output, "iPhone 15", 18,
+                                   test_timeout=1200), {"testRetry": "pass"})
+        with self.assertRaisesRegex(RuntimeError, "between 900 and 1800"):
+            apple.run(self.project, self.project / "short", "iPhone 15", 18,
+                      test_timeout=899)
 
     def test_cold_discovery_timeout_records_diagnostics_before_device_creation(self):
         def cold_start(args, **kwargs):

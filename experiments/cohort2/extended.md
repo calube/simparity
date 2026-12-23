@@ -32,3 +32,9 @@ Both presentation tests failed at the final absence assertion. The sheet test ob
 Prediction before the run was that the callback change would correct only the sheet. The same generated project and mutations were run using the [separate SP-002 recipe](../sp002/README.md) on top of SP-001. Fresh app copies and device data were used for each sample, with the same test command, observation order and timeouts. [Experimental observations](extended-sp002.json) are separate from the scored runtime. This rebuild has the same module and patch hashes as the earlier pilot experiment, but a different library digest. Binary reproducibility is unverified.
 
 Across the six samples (268.985 s), the sheet was the only changed outcome. It passed 3/3 original trials after failing 3/3 on SP-001 alone. The cover still failed the final absence check 3/3. All seven v1 cross-checks passed in all originals, both retry markers fired in every duplicate build and distinct orders passed. That leaves 24/25 new Linux behaviors passing on this experimental build. Neither patch promotion nor an Apple comparison follows from the Linux result alone.
+
+## First Apple collection attempt
+
+The first expanded Apple sample reached the fixed 900-second `xcodebuild` command watchdog. The log contains 26 completed passing methods and the start of method 27; `testCoverReturn` passed, but the sample never completed or exported structured results. The run is incomplete infrastructure, not a scored pair, and the partial cover observation earns no compatibility credit.
+
+The next revision raises only the outer `xcodebuild` process watchdog to 1,200 seconds for this expanded suite. Every XCTest wait, assertion, action, mutation, probe, device, trial and job deadline stays fixed. The result disproves the capacity hypothesis if the same sample does not complete or any control, inventory or outcome changes unexpectedly.

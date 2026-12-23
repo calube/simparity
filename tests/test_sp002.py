@@ -88,6 +88,13 @@ class DismissalBuild(unittest.TestCase):
                 compare.validate_dismissal(
                     {"observations": {"linux": observations}}, Path("baseline"))
 
+    def test_v1_baseline_has_no_presentation_probe_to_validate(self):
+        cases = {"state.reinsert": "testConditionalStateResets"}
+        baseline = {"observations": {"linux": {"state.reinsert": ["pass"] * 3}}}
+        with patch.object(compare, "CASES", cases), patch.object(compare, "parse_results") as parse:
+            compare.validate_dismissal(baseline, Path("baseline"))
+            parse.assert_not_called()
+
     def test_no_same_binary_or_cross_trial_reuse(self):
         def arm(library):
             return {"versions": {"linux": {"overlay": {"library_sha256": library}, "device": "iPhone 15"}}}
