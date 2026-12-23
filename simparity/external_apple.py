@@ -1,0 +1,136 @@
+"""Collect one real ViewLifecycle reference sample with a separate XCUITest host."""
+from __future__ import annotations
+
+import argparse
+from contextlib import suppress
+import json
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import tempfile
+import time
+from uuid import UUID, uuid4
+
+from . import apple, external
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROBE = ROOT / "experiments/external/ViewLifecycleUITests.swift"
+BUNDLE_ID = "net.oleb.ViewLifecycle"
+DEVICE = "iPhone 15"
+TESTS = {"testConditionalContent": "conditional-content", "testElapsedTime": "elapsed-time"}
+
+
+def validate_xcresult(report: dict, exit_code: int, udid: str, runtime: dict) -> dict:
+    devices = report["devices"]
+    if len(devices) != 1:
+        raise RuntimeError("Expected exactly one simulator in the external XCResult")
+    actual = devices[0]
+    if (
+        actual["platform"] != "iOS Simulator" or actual["deviceId"].upper() != udid
+        or actual["modelName"] != DEVICE or actual["osBuildNumber"] != runtime["buildversion"]
+        or actual["osVersion"] != runtime["version"]
+    ):
+        raise RuntimeError("External XCResult device does not match the selected simulator")
+    outcomes, failures = apple.parse_results(report)
+    if set(outcomes) != TESTS.keys() or "skip" in outcomes.values():
+        raise RuntimeError("Incomplete external XCTest journey inventory")
+    if exit_code != (65 if failures else 0):
+        raise RuntimeError("External XCTest assertions disagree with xcodebuild exit status")
+    return {TESTS[test]: outcome for test, outcome in outcomes.items()}
+
+
+def _log(command: list, path: Path, timeout: int) -> int:
+    with path.open("x") as stream:
+        return apple._invoke(command, log=stream, timeout=timeout).returncode
+
+
+def run(manifest: dict, checkout: Path, output: Path) -> dict:
+    checkout, output = checkout.resolve(), output.resolve()
+    if checkout == output or checkout in output.parents:
+        raise RuntimeError("Apple output must be outside the external checkout")
+    if manifest["id"] != "ole-swiftui-view-lifecycle" or set(TESTS.values()) != {
+        journey["id"] for journey in manifest["journeys"]
+    }:
+        raise RuntimeError("This Apple test host only supports the two ViewLifecycle journeys")
+    output.mkdir(parents=True, exist_ok=False)
+    source = external.verify_checkout(checkout, manifest)
+    version = apple._invoke(["xcodebuild", "-version"]).stdout.strip()
+    match = re.fullmatch(r"Xcode (\S+)\s+Build version (\S+)", version)
+    if not match or tuple(map(int, match[1].split("."))) < (16, 3):
+        raise RuntimeError("Xcode 16.3 or newer is required for the ViewLifecycle test host")
+    simctl = ["xcrun", "simctl"]
+    listing = apple._invoke([*simctl, "list", "--json"], timeout=240)
+    runtime, model = apple._destination(json.loads(listing.stdout), DEVICE, manifest["os_major"])
+    created = apple._invoke([*simctl, "create", f"ViewLifecycle-{uuid4().hex[:12]}",
+                             model, runtime["identifier"]])
+    udid = str(UUID(created.stdout.strip())).upper()
+    destination = f"platform=iOS Simulator,id={udid}"
+    try:
+        if _log([*simctl, "bootstatus", udid, "-b"], output / "boot.log", 420):
+            raise RuntimeError("External simulator failed to boot")
+        with tempfile.TemporaryDirectory(prefix="simparity-view-lifecycle-") as scratch:
+            work = Path(scratch)
+            derived = work / "app-derived"
+            start = time.monotonic()
+            if _log([
+                "xcodebuild", "build", "-project", checkout / manifest["project"],
+                "-scheme", manifest["scheme"], "-configuration", "Debug",
+                "-destination", destination, "-derivedDataPath", derived, "CODE_SIGNING_ALLOWED=NO",
+            ], output / "build.log", 600):
+                raise RuntimeError("Unchanged ViewLifecycle failed to build")
+            build_seconds = round(time.monotonic() - start, 3)
+            if external.verify_checkout(checkout, manifest) != source:
+                raise RuntimeError("ViewLifecycle source changed during the Xcode build")
+            app = derived / "Build/Products/Debug-iphonesimulator" / Path(manifest["app"]).name
+            with (app / "Info.plist").open("rb") as info:
+                if plistlib.load(info)["CFBundleIdentifier"] != BUNDLE_ID:
+                    raise RuntimeError("Unexpected ViewLifecycle app bundle identifier")
+            apple._invoke([*simctl, "install", udid, app], timeout=120)
+            host = work / "host"
+            shutil.copytree(ROOT / "Countertop", host)
+            shutil.copyfile(PROBE, host / "CountertopUITests" / PROBE.name)
+            bundle = output / "ViewLifecycle.xcresult"
+            start = time.monotonic()
+            code = _log([
+                "xcodebuild", "test", "-project", host / "Countertop.xcodeproj",
+                "-scheme", "Countertop", "-destination", destination,
+                "-parallel-testing-enabled", "NO", "-derivedDataPath", work / "test-derived",
+                "-only-testing:CountertopUITests/ViewLifecycleUITests", "-resultBundlePath", bundle,
+            ], output / "xcodebuild.log", 900)
+            test_seconds = round(time.monotonic() - start, 3)
+        if code not in (0, 65) or not (bundle / "Info.plist").is_file():
+            raise RuntimeError(f"No usable external XCResult (xcodebuild exit {code})")
+        raw = apple._invoke(["xcrun", "xcresulttool", "get", "test-results", "tests",
+                             "--path", bundle]).stdout
+        (output / "tests.json").write_text(raw)
+        report = json.loads(raw)
+        outcomes = validate_xcresult(report, code, udid, runtime)
+        if external.verify_checkout(checkout, manifest) != source:
+            raise RuntimeError("ViewLifecycle source changed during reference collection")
+        result = {
+            "schema_version": 1, "backend": "apple", "paired": False, "outcome": "reference_sample",
+            "app": {"revision": manifest["revision"], "source_sha256": source[0], "source_file_count": source[1]},
+            "profile": {"device": DEVICE, "udid": udid, "os": runtime["version"],
+                        "build": runtime["buildversion"], "architecture": report["devices"][0]["architecture"],
+                        "xcode_version": match[1], "xcode_build": match[2]},
+            "test_exit": code, "build_seconds": build_seconds, "test_seconds": test_seconds,
+            "journeys": outcomes,
+        }
+        (output / "result.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+        return result
+    finally:
+        with suppress(RuntimeError):
+            apple._invoke([*simctl, "shutdown", udid])
+        apple._invoke([*simctl, "delete", udid])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--checkout", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    result = run(external.load_manifest(args.manifest), args.checkout, args.out)
+    print(json.dumps(result, sort_keys=True))

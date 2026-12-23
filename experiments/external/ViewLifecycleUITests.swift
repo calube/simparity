@@ -1,0 +1,103 @@
+import Foundation
+import XCTest
+
+/// Run from a separate test host after installing the unchanged app.
+final class ViewLifecycleUITests: XCTestCase {
+    @MainActor
+    func testConditionalContent() throws {
+        let (app, toggle) = try openIfElse()
+        Thread.sleep(forTimeInterval: 0.5)
+        let before = try conditionalState(app, toggle)
+        toggle.tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        let after = try conditionalState(app, toggle)
+        try retain([before, after], named: "conditional-content")
+        XCTAssertEqual(before, ConditionalState(switchOn: true, branch: "on"))
+        XCTAssertEqual(after, ConditionalState(switchOn: false, branch: "off"))
+    }
+
+    @MainActor
+    func testElapsedTime() throws {
+        let (app, _) = try openIfElse()
+        Thread.sleep(forTimeInterval: 1)
+        let start = try lifecycleCard(in: app)
+        Thread.sleep(forTimeInterval: 4)
+        let end = try lifecycleCard(in: app)
+        let timers = ["@State": [start.state, end.state], "onAppear": [start.appearance, end.appearance]]
+        try retain(timers, named: "elapsed-time")
+        XCTAssertGreaterThan(end.state, start.state, "viewLifecycle.stateTimer")
+        XCTAssertGreaterThan(end.appearance, start.appearance, "viewLifecycle.appearanceTimer")
+    }
+
+    private func retain<T: Encodable>(_ evidence: T, named journey: String) throws {
+        let data = try JSONEncoder().encode(evidence)
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+        attachment.name = "ViewLifecycle.\(journey)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    private func conditionalState(_ app: XCUIApplication, _ toggle: XCUIElement) throws -> ConditionalState {
+        guard let value = toggle.value as? String, ["0", "1"].contains(value) else {
+            throw ObservationError.switchUnavailable
+        }
+        return ConditionalState(switchOn: value == "1", branch: try lifecycleCard(in: app).branch)
+    }
+
+    @MainActor
+    private func openIfElse() throws -> (XCUIApplication, XCUIElement) {
+        let app = XCUIApplication(bundleIdentifier: "net.oleb.ViewLifecycle")
+        app.launch()
+        let entry = app.staticTexts.matching(identifier: "if/else")
+        guard entry.firstMatch.waitForExistence(timeout: 3), entry.count == 1 else {
+            throw ObservationError.navigationUnavailable
+        }
+        entry.firstMatch.tap()
+        let switches = app.switches.matching(identifier: "if/else toggle")
+        guard switches.firstMatch.waitForExistence(timeout: 3), switches.count == 1 else {
+            throw ObservationError.switchUnavailable
+        }
+        return (app, switches.firstMatch)
+    }
+
+    @MainActor
+    private func lifecycleCard(in app: XCUIApplication) throws -> Card {
+        let labels = app.staticTexts.allElementsBoundByIndex.map(\.label)
+        let states = labels.indices.filter { labels[$0] == "@State" }
+        guard states.count == 1, let index = states.first, index > 0,
+              index + 4 < labels.count, labels[index + 2] == "onAppear",
+              labels[index + 4] == "onDisappear", ["on", "off"].contains(labels[index - 1]),
+              let state = seconds(labels[index + 1]),
+              let appearance = seconds(labels[index + 3]) else {
+            throw ObservationError.lifecycleCardUnavailable
+        }
+        return Card(branch: labels[index - 1], state: state, appearance: appearance)
+    }
+
+    private func seconds(_ label: String) -> Int? {
+        guard label.hasSuffix(" ago") else { return nil }
+        let components = label.dropLast(4).split(separator: ":", omittingEmptySubsequences: false)
+        guard components.count == 2, let minutes = Int(components[0]), minutes >= 0,
+              components[1].count == 2, let seconds = Int(components[1]), (0..<60).contains(seconds),
+              minutes <= (Int.max - seconds) / 60 else { return nil }
+        return minutes * 60 + seconds
+    }
+
+    private struct Card {
+        let branch: String
+        let state: Int
+        let appearance: Int
+    }
+
+    private struct ConditionalState: Codable, Equatable {
+        let switchOn: Bool
+        let branch: String
+    }
+
+    private enum ObservationError: Error {
+        case navigationUnavailable
+        case switchUnavailable
+        case lifecycleCardUnavailable
+    }
+}
