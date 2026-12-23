@@ -38,3 +38,15 @@ Across the six samples (268.985 s), the sheet was the only changed outcome. It p
 The first expanded Apple sample reached the fixed 900-second `xcodebuild` command watchdog. The log contains 26 completed passing methods and the start of method 27; `testCoverReturn` passed, but the sample never completed or exported structured results. The run is incomplete infrastructure, not a scored pair, and the partial cover observation earns no compatibility credit.
 
 The next revision raises only the outer `xcodebuild` process watchdog to 1,200 seconds for this expanded suite. Every XCTest wait, assertion, action, mutation, probe, device, trial and job deadline stays fixed. The result disproves the capacity hypothesis if the same sample does not complete or any control, inventory or outcome changes unexpectedly.
+
+## Complete Apple reference and paired red result
+
+Revision [`450efe8`](https://github.com/calube/simparity/commit/450efe83f55c5005fc2882501a978a485edfe324) completed all six expanded Apple samples before the 120-minute job budget closed. The [Apple artifact](https://github.com/calube/simparity/actions/runs/51260876199/artifacts/17640761158) has digest `d7abbb89523e5760a1e1aca49f332a549f5a4dae6291c47cec78c6590f39f765`. Its `run.json` is complete, all sample and simulator UUIDs are distinct, and every sample records Xcode 16.4 (`16F6`), iOS 18.6 (`22G86`), x86_64 and iPhone 15. All 32 original behaviors passed in every Apple trial. Each duplicate failed only `order.retry` and `ui.retry` at their required markers; `order.distinct` and every non-mutated behavior remained stable. The job was cancelled only after the artifact upload when the overall budget expired, so that cancellation is infrastructure status rather than missing result evidence.
+
+The corresponding Linux artifacts are bound to the same source and suite revision. SP-001 passed 30/32 stable pairs; SP-002 passed 31/32. Both had zero false passes. `presentation.dismissal` was the only SP-001 gap closed by the callback patch. `presentation.coverReturn` was the sole remaining Linux gap. This is a valid red comparison, not parity.
+
+## Cover-return repair candidate
+
+The failure was minimized to two independent semantics. The SwiftUI presentation layer exposed the presenter while a full-screen cover was still dismissing, and isim's UIKit XCTest snapshot traversal ignored `accessibilityElementsHidden`. Changing either layer alone left the unchanged probe red. Changing both made the probe pass without modifying the app fixture or UI test.
+
+A fresh pinned build of that combined candidate passed all 32 behaviors across three local original samples. In three duplicate samples both retry controls fired, distinct orders passed and no other outcome changed. The presenter is restored for binding-driven and UIKit-initiated dismissals. The build identity includes both rebuilt binary digests and both new patch digests. Offline comparison against the complete Apple archive produced 32/32 stable pairs and zero false passes, but this remains an unverified candidate until the exact published revision repeats the Linux cohort and paired comparison in CI.

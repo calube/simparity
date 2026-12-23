@@ -129,7 +129,7 @@ def markdown(data):
     ]
     if data.get("versions", {}).get("linux", {}).get("overlay"):
         name = data["versions"]["linux"]["overlay"]["name"]
-        lines.insert(2, f"**Linux runtime** · isim 0.36.0 with the {name} SwiftUI patch  ")
+        lines.insert(2, f"**Linux runtime** · isim 0.36.0 with the {name} candidate  ")
     for key, row in data["rows"].items():
         lines.append(f"| `{key}` | {row['linux']} | {row['apple']} | {row['result']} |")
     return "\n".join(lines) + "\n"

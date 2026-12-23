@@ -18,17 +18,36 @@ class DismissalBuild(unittest.TestCase):
         with self.assertRaises(ValueError):
             report(archive, None, sp001=True, sp002=True)
 
-    def test_both_patches_and_both_recipes_bound_to_every_sample(self):
-        record = overlay.identity("a" * 64, sp002=True)
+    def test_all_patches_and_both_recipes_bound_to_every_sample(self):
+        record = overlay.identity("a" * 64, sp002=True, uikit="b" * 64)
         self.assertEqual(record["name"], "SP-001 + SP-002")
         for key in ("patch_sha256", "recipe_sha256", "dismissal_patch_sha256",
-                    "dismissal_recipe_sha256"):
+                    "dismissal_recipe_sha256", "cover_patch_sha256",
+                    "uikit_patch_sha256"):
             with self.subTest(key=key):
                 with self.assertRaisesRegex(ValueError, "overlay"):
                     overlay.check_record({**record, key: "0" * 64}, sp002=True)
         with self.assertRaisesRegex(ValueError, "overlay"):
             overlay.check_record(record)
         overlay.check_record(record, sp002=True)
+        with self.assertRaisesRegex(ValueError, "overlay"):
+            overlay.check_record({**record, "uikit_sha256": "invalid"}, sp002=True)
+
+    def test_cover_fix_uses_accessibility_semantics_in_both_layers(self):
+        swiftui = (collect.ROOT / "experiments/sp002/cover-accessibility.patch").read_text()
+        self.assertEqual(swiftui.count("accessibilityElementsHidden = true"), 1)
+        self.assertEqual(swiftui.count("accessibilityElementsHidden = false"), 2)
+        self.assertIn("hc.onUIKitDismiss = { [weak state, weak g] in", swiftui)
+        self.assertNotIn(".hidden", swiftui)
+        self.assertNotIn("opacity", swiftui)
+        uikit = (collect.ROOT / "experiments/sp002/uikit-accessibility.patch").read_text()
+        additions = [line for line in uikit.splitlines()
+                     if line.startswith("+") and not line.startswith("+++")]
+        self.assertEqual(additions, ["+    if (v.accessibilityElementsHidden) return;"])
+        recipe = (collect.ROOT / "experiments/sp002/build.py").read_text()
+        for name in ("on-dismiss.patch", "cover-accessibility.patch",
+                     "uikit-accessibility.patch"):
+            self.assertEqual(recipe.count(name), 1)
 
     def test_wrong_manifest_rejected_before_launch(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -37,8 +56,17 @@ class DismissalBuild(unittest.TestCase):
             for name in (overlay.MODULE, overlay.LIBRARY):
                 (sdk / name).parent.mkdir(parents=True, exist_ok=True)
                 (sdk / name).write_bytes(b"synthetic")
+            uikit = runtime / "isim/sdk" / overlay.UIKIT
+            uikit.parent.mkdir(parents=True)
+            uikit.write_bytes(b"synthetic UIKit")
             with patch.object(overlay, "MODULE_SHA", overlay.sha(sdk / overlay.MODULE)):
-                collect.write(runtime / "build.json", overlay.measured(runtime))
+                collect.write(runtime / "build.json", overlay.measured(runtime, sp002=True))
+                (sdk / overlay.LIBRARY).write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "overlay changed"):
+                    overlay.verify(runtime, sp002=True)
+                (sdk / overlay.LIBRARY).write_bytes(b"synthetic")
+                collect.write(runtime / "build.json", overlay.measured(runtime, sp002=True))
+                uikit.write_bytes(b"changed UIKit")
                 with self.assertRaisesRegex(ValueError, "overlay changed"):
                     overlay.verify(runtime, sp002=True)
 

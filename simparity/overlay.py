@@ -13,6 +13,7 @@ CANDIDATE = ROOT / "runs/sp002-tools"
 LIBRARY = "libswiftSwiftUI.dylib"
 MODULE = "SwiftUI.swiftmodule/x86_64-apple-ios-simulator.swiftmodule"
 MODULE_SHA = "e92c6a2cfb75ffdb267111a1e5b67f275788baba97e3b37a4b6bde8875c71711"
+UIKIT = "System/Library/Frameworks/UIKit.framework/UIKit"
 
 
 def sha(path):
@@ -20,13 +21,18 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def identity(library, *, sp002=False):
+def identity(library, *, sp002=False, uikit=None):
     record = {"name": "SP-001", "library_sha256": library, "module_sha256": MODULE_SHA,
               "recipe_sha256": sha(RECIPE / "build.sh"), "patch_sha256": sha(RECIPE / "live-dates.patch")}
     if sp002:
+        if not isinstance(uikit, str) or not re.fullmatch("[0-9a-f]{64}", uikit):
+            raise ValueError("Missing SP-002 UIKit overlay identity")
         record.update(name="SP-001 + SP-002",
                       dismissal_patch_sha256=sha(DISMISSAL / "on-dismiss.patch"),
-                      dismissal_recipe_sha256=sha(DISMISSAL / "build.py"))
+                      dismissal_recipe_sha256=sha(DISMISSAL / "build.py"),
+                      cover_patch_sha256=sha(DISMISSAL / "cover-accessibility.patch"),
+                      uikit_patch_sha256=sha(DISMISSAL / "uikit-accessibility.patch"),
+                      uikit_sha256=uikit)
     return record
 
 
@@ -34,8 +40,9 @@ def check_record(value, *, sp002=False):
     if not isinstance(value, dict):
         raise ValueError("Missing overlay identity")
     library = value.get("library_sha256")
+    uikit = value.get("uikit_sha256") if sp002 else None
     if (not isinstance(library, str) or not re.fullmatch("[0-9a-f]{64}", library)
-            or value != identity(library, sp002=sp002)):
+            or value != identity(library, sp002=sp002, uikit=uikit)):
         raise ValueError("Unexpected overlay identity")
 
 
@@ -43,7 +50,8 @@ def measured(runtime, *, sp002=False):
     sdk = runtime / "isim/sdk/usr/lib/swift"
     if sha(sdk / MODULE) != MODULE_SHA:
         raise ValueError("Unexpected SwiftUI overlay module")
-    return identity(sha(sdk / LIBRARY), sp002=sp002)
+    uikit = sha(runtime / "isim/sdk" / UIKIT) if sp002 else None
+    return identity(sha(sdk / LIBRARY), sp002=sp002, uikit=uikit)
 
 
 def verify(runtime, *, sp002=False):

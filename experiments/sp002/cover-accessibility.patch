@@ -1,0 +1,32 @@
+--- a/isim/swift/overlays/SwiftUI/Presentation.swift
++++ b/isim/swift/overlays/SwiftUI/Presentation.swift
+@@ -131,20 +131,26 @@
+                         } else { _prepareZoomCover(hc, state, from: g?.hostView) }
+-                        hc.onUIKitDismiss = { [weak state] in
++                        hc.onUIKitDismiss = { [weak state, weak g] in
+                             guard let state, state.controller != nil else { return }
+                             state.controller = nil
++                            if fullScreen { g?.hostView?.accessibilityElementsHidden = false }
+                             setPresented(false); onDismiss?()
+                         }
+                         state.controller = hc; state.lastContentID = id
+                         let zoom = state.zoomSource
++                        if fullScreen { g?.hostView?.accessibilityElementsHidden = true }
+                         _topController(from: g?.hostView)?.present(hc, animated: zoom == nil, completion: nil)
+                         if let src = zoom { _zoomIn(hc.view, from: src) }           // navigationTransition(.zoom) on a cover
+                     }
+                 } else if let hc = state.controller {
+                     state.controller = nil
+                     (hc as? _SUIPresentedHostingController)?.onUIKitDismiss = nil
++                    let finish = {
++                        if fullScreen { g?.hostView?.accessibilityElementsHidden = false }
++                        onDismiss?()
++                    }
+                     if state.zoomSource != nil, case .zoom(let key) = state.transition.kind, let src = _ZoomSources.views[key]?.view, src.window != nil {
+-                        _zoomOut(hc.view, to: src.convert(src.bounds, to: nil)) { hc.dismiss(animated: false, completion: onDismiss) }
+-                    } else { hc.dismiss(animated: true, completion: onDismiss) }
++                        _zoomOut(hc.view, to: src.convert(src.bounds, to: nil)) { hc.dismiss(animated: false, completion: finish) }
++                    } else { hc.dismiss(animated: true, completion: finish) }
+                     state.zoomSource = nil
+                 }
+             }

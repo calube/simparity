@@ -39,7 +39,8 @@ def prepare(out, *, inject=False):
     shutil.copyfile(ROOT / "toolchain.lock.json", out / "toolchain.lock.json")
     shutil.copytree(ROOT / "experiments/sp001", out / "experiments/sp001")
 
-    for name in ("build.py", "on-dismiss.patch"):
+    for name in ("build.py", "on-dismiss.patch", "cover-accessibility.patch",
+                 "uikit-accessibility.patch"):
         dest = out / "experiments/sp002" / name
         dest.parent.mkdir(exist_ok=True)
         shutil.copyfile(ROOT / "experiments/sp002" / name, dest)
