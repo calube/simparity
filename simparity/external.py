@@ -19,12 +19,12 @@ import tempfile
 import time
 
 from . import overlay
+from .linux import version_line
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / ".tools"
 SHA = re.compile(r"[0-9a-f]{40}")
-TIMER = re.compile(r"text=(\d+):(\d\d) ago(?:\s|$)")
 
 
 class JourneyFailure(RuntimeError):
@@ -87,10 +87,12 @@ def load_manifest(path: Path) -> dict:
                     raise ValueError("Invalid contains assertion")
                 re.compile(assertion["pattern"])
             else:
-                if (set(assertion) != {"type", "before", "after", "minimum_count"}
+                if (set(assertion) != {"type", "before", "after", "labels"}
                         or assertion["before"] not in outputs or assertion["after"] not in outputs
-                        or not isinstance(assertion["minimum_count"], int)
-                        or assertion["minimum_count"] < 1):
+                        or not isinstance(assertion["labels"], list)
+                        or len(assertion["labels"]) < 2
+                        or any(not isinstance(label, str) or not label for label in assertion["labels"])
+                        or len(set(assertion["labels"])) != len(assertion["labels"])):
                     raise ValueError("Invalid timer assertion")
     return value
 
@@ -145,8 +147,19 @@ def verify_checkout(checkout: Path, manifest: dict) -> tuple[str, int]:
     return identity
 
 
-def _timer_values(text: str) -> list[int]:
-    return [int(minutes) * 60 + int(seconds) for minutes, seconds in TIMER.findall(text)]
+def _timer_values(text: str, labels: list[str]) -> dict[str, int]:
+    values = {}
+    for label in labels:
+        # In this isim view dump, the name and value are at equal depth.
+        # A SwiftUI wrapper can precede the nested value label.
+        pattern = (rf"^( +)UILabel \([^\n]*\) text={re.escape(label)}\n"
+                   r"(?: +_Tt[^\n]*\n)?\1UILabel \([^\n]*\) text=(\d+):([0-5]\d) ago$")
+        matches = re.findall(pattern, text, re.MULTILINE)
+        if len(matches) != 1:
+            raise JourneyFailure(f"Expected one timer for {label!r}, found {len(matches)}")
+        _, minutes, seconds = matches[0]
+        values[label] = int(minutes) * 60 + int(seconds)
+    return values
 
 
 def verify_assertions(directory: Path, assertions: list[dict]) -> list[dict]:
@@ -162,16 +175,13 @@ def verify_assertions(directory: Path, assertions: list[dict]) -> list[dict]:
             observations.append({"type": "contains_regex", "file": assertion["file"],
                                  "pattern": assertion["pattern"], "matches": matches})
         else:
-            before = _timer_values((directory / assertion["before"]).read_text(errors="replace"))
-            after = _timer_values((directory / assertion["after"]).read_text(errors="replace"))
-            minimum = assertion["minimum_count"]
-            advanced = len(before) == len(after) and len(before) >= minimum and all(
-                right > left for left, right in zip(before, after)
-            )
-            if not advanced:
+            labels = assertion["labels"]
+            before = _timer_values((directory / assertion["before"]).read_text(errors="replace"), labels)
+            after = _timer_values((directory / assertion["after"]).read_text(errors="replace"), labels)
+            if any(after[label] <= before[label] for label in labels):
                 raise JourneyFailure(f"Timers did not advance: {before} -> {after}")
             observations.append({"type": "timer_advanced", "before_seconds": before,
-                                 "after_seconds": after, "minimum_count": minimum})
+                                 "after_seconds": after})
     return observations
 
 
@@ -211,10 +221,12 @@ def run(manifest: dict, checkout: Path, runtime: Path, output: Path) -> dict:
     env = runtime_environment(runtime)
     isim = runtime / "isim/bin/isim"
     overlay_identity = overlay.verify(runtime, sp002=True)
-    isim_version = subprocess.check_output([isim, "version"], env=env, text=True, timeout=20).strip()
-    swift_version = subprocess.check_output(
+    isim_version = version_line(subprocess.check_output(
+        [isim, "version"], env=env, text=True, timeout=20
+    ))
+    swift_version = version_line(subprocess.check_output(
         [isim, "toolchain", "status"], env=env, text=True, timeout=20
-    ).splitlines()[0]
+    ))
     if isim_version != "isim 0.36.0" or not swift_version.startswith("Swift 6.2.4"):
         raise RuntimeError("External app toolchain does not match the pinned build")
     build_seconds = _execute(

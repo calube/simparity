@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from simparity import external
 
@@ -47,6 +48,53 @@ class ExternalManifestTests(unittest.TestCase):
 
 
 class ExternalEvidenceTests(unittest.TestCase):
+    def test_conditional_content_rejects_stale_branch_even_when_switch_changes(self):
+        assertions = external.load_manifest(MANIFEST)["journeys"][0]["assertions"]
+        archived = ROOT / "evidence/ViewLifecycle"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            before = (archived / "on.txt").read_text()
+            after = (archived / "off.txt").read_text()
+            (output / "on.txt").write_text(before)
+            (output / "off.txt").write_text(after)
+            external.verify_assertions(output, assertions)
+            # Leave the switch on and the explanatory text intact, but show
+            # the wrong branch in the initial lifecycle card.
+            stale = before.replace("UILabel (78.5 0; 24 x 25) text=on\n",
+                                   "UILabel (78.5 0; 24 x 25) text=off\n", 1)
+            self.assertNotEqual(stale, before)
+            (output / "on.txt").write_text(stale)
+            with self.assertRaises(external.JourneyFailure):
+                external.verify_assertions(output, assertions)
+
+    def test_pinned_multiline_version_reaches_the_build(self):
+        manifest = external.load_manifest(MANIFEST)
+
+        class BuildReached(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for version, error in (("0.36.0", BuildReached), ("0.36.1", RuntimeError)):
+                with (self.subTest(version=version),
+                      patch.object(external.platform, "system", return_value="Linux"),
+                      patch.object(external.platform, "machine", return_value="x86_64"),
+                      patch.object(external, "verify_checkout", return_value=("source", 33)),
+                      patch.object(external, "runtime_environment", return_value={}),
+                      patch.object(external.overlay, "verify", return_value={}),
+                      patch.object(external.subprocess, "check_output", side_effect=[
+                          f"isim {version}\niOS versions: 17, 18 (default)\n",
+                          "Swift 6.2.4: /opt/swift\n",
+                      ]),
+                      patch.object(external, "_execute", side_effect=BuildReached) as build):
+                    with self.assertRaises(error) as failure:
+                        external.run(manifest, root / "source", root / "runtime", root / version)
+                    if error is BuildReached:
+                        self.assertEqual(build.call_args.args[0][1], "build")
+                    else:
+                        self.assertIn("pinned build", str(failure.exception))
+                        build.assert_not_called()
+
     def test_ui_assertion_accepts_observed_switch_state(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
@@ -68,21 +116,46 @@ class ExternalEvidenceTests(unittest.TestCase):
                 }])
 
     def test_timer_assertion_requires_every_timer_to_advance(self):
+        def dump(state, appear):
+            return ("  UILabel (0 0; 53 x 20) text=@State\n"
+                    f"  UILabel (112 0; 69 x 20) text=0:{state:02d} ago\n"
+                    "  UILabel (0 0; 74 x 20) text=onAppear\n"
+                    f"  UILabel (112 0; 69 x 20) text=0:{appear:02d} ago\n")
+
+        assertion = {
+            "type": "timer_advanced", "before": "before.txt", "after": "after.txt",
+            "labels": ["@State", "onAppear"],
+        }
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
-            (path / "before.txt").write_text("text=0:01 ago\ntext=0:01 ago\n")
-            (path / "after.txt").write_text("text=0:05 ago\ntext=0:05 ago\n")
-            result = external.verify_assertions(path, [{
-                "type": "timer_advanced", "before": "before.txt", "after": "after.txt",
-                "minimum_count": 2,
-            }])
-            self.assertEqual(result[0]["after_seconds"], [5, 5])
-            (path / "after.txt").write_text("text=0:05 ago\ntext=0:01 ago\n")
+            (path / "before.txt").write_text(dump(1, 1))
+            (path / "after.txt").write_text(dump(5, 5))
+            result = external.verify_assertions(path, [assertion])
+            self.assertEqual(result[0]["after_seconds"], {"@State": 5, "onAppear": 5})
+            (path / "after.txt").write_text(dump(5, 1))
             with self.assertRaisesRegex(external.JourneyFailure, "did not advance"):
-                external.verify_assertions(path, [{
-                    "type": "timer_advanced", "before": "before.txt", "after": "after.txt",
-                    "minimum_count": 2,
-                }])
+                external.verify_assertions(path, [assertion])
+
+    def test_unrelated_clocks_cannot_substitute_for_lifecycle_timers(self):
+        assertions = external.load_manifest(MANIFEST)["journeys"][1]["assertions"]
+        captures = ROOT / "evidence/ViewLifecycle"
+        before = (captures / "before-delay2.txt").read_text()
+        after = (captures / "after-delay2.txt").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "before.txt").write_text(before)
+            (path / "after.txt").write_text(after)
+            with self.assertRaisesRegex(external.JourneyFailure, "did not advance"):
+                external.verify_assertions(path, assertions)
+            (path / "after.txt").write_text(after.replace("0:00 ago", "0:04 ago"))
+            external.verify_assertions(path, assertions)
+            # Substitute a trailing unrelated clock for the onAppear value.
+            advanced = after.replace("0:00 ago", "0:04 ago", 1)
+            substituted = advanced.replace("text=0:00 ago", "text=never", 1)
+            substituted += "  UILabel (0 0; 72 x 20) text=0:04 ago\n"
+            (path / "after.txt").write_text(substituted)
+            with self.assertRaises(external.JourneyFailure):
+                external.verify_assertions(path, assertions)
 
     def test_source_inventory_detects_mutation(self):
         with tempfile.TemporaryDirectory() as directory:

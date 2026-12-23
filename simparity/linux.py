@@ -14,6 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / ".tools"
 
 
+def version_line(output: str) -> str:
+    lines = output.splitlines()
+    if not lines:
+        raise RuntimeError("Tool returned no version information")
+    return lines[0].split(": /")[0]
+
+
 def parse_results(directory: Path):
     results, messages = {}, {}
     for bundle in ("CountertopTests", "CountertopUITests"):
@@ -67,7 +74,7 @@ def run(project: Path, output: Path, device: str, os_major: int, *, sp001=False,
     for key, command in [("isim", [isim, "version"]), ("swift", [isim, "toolchain", "status"]),
                          ("clang", [llvm / "clang", "--version"])]:
         version = subprocess.check_output(command, env=env, timeout=20, text=True)
-        meta[key] = version.splitlines()[0].split(": /")[0]
+        meta[key] = version_line(version)
     if meta["isim"] != "isim 0.36.0" or not meta["swift"].startswith("Swift 6.2.4"):
         raise RuntimeError("Toolchain does not match the pinned build")
     with tempfile.TemporaryDirectory() as state:
