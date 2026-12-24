@@ -143,6 +143,16 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         )
         self.assertNotIn("toggle.tap()", probe)
 
+    def test_navigation_taps_the_unique_if_else_button_with_fixed_deadlines(self):
+        helper = external_apple.PROBE.read_text().split("private func openIfElse()", 1)[1].split(
+            "private func monitorLabels", 1
+        )[0]
+        self.assertIn('let entry = app.buttons.matching(identifier: "if/else")', helper)
+        self.assertIn("entry.firstMatch.waitForExistence(timeout: 3), entry.count == 1", helper)
+        self.assertIn("switches.firstMatch.waitForExistence(timeout: 3), switches.count == 1", helper)
+        self.assertEqual(helper.count(".tap()"), 1)
+        self.assertIn("entry.firstMatch.tap()", helper)
+
     def test_workflow_retains_reference_after_the_fixed_gates(self):
         workflow = (external_apple.ROOT / ".github/workflows/compatibility.yml").read_text()
         job = workflow.split("\n  external-view-lifecycle-apple:\n", 1)[1]

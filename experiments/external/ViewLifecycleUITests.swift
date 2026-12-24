@@ -51,7 +51,8 @@ final class ViewLifecycleUITests: XCTestCase {
     private func openIfElse() throws -> (XCUIApplication, XCUIElement) {
         let app = XCUIApplication(bundleIdentifier: "net.oleb.ViewLifecycle")
         app.launch()
-        let entry = app.staticTexts.matching(identifier: "if/else")
+        // Target the navigation button rather than its nested label.
+        let entry = app.buttons.matching(identifier: "if/else")
         guard entry.firstMatch.waitForExistence(timeout: 3), entry.count == 1 else {
             throw ObservationError.navigationUnavailable
         }
