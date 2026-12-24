@@ -49,6 +49,20 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             (root / "1.json").write_text(json.dumps(timers))
             green = {"conditional-content": "pass", "elapsed-time": "pass"}
             external_apple.validate_attachments(root, green, UDID)
+            for path, ambiguous in (
+                (root / "1.json", '{"@State":[3,3],"@State":[3,8],"onAppear":[3,7]}'),
+                (listing, listing.read_text().replace(
+                    f'"deviceId": "{UDID}"', f'"deviceId": "other", "deviceId": "{UDID}"', 1
+                )),
+            ):
+                with self.subTest(path=path.name):
+                    original = path.read_bytes()
+                    try:
+                        path.write_text(ambiguous)
+                        with self.assertRaisesRegex(ValueError, "Duplicate key"):
+                            external_apple.validate_attachments(root, green, UDID)
+                    finally:
+                        path.write_bytes(original)
             (root / "0.json").write_text(json.dumps([switched[0], switched[0]]))
             with self.assertRaisesRegex(RuntimeError, "disagree"):
                 external_apple.validate_attachments(root, green, UDID)
@@ -69,12 +83,14 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "identity"):
                 external_apple.validate_attachments(root, red, UDID)
 
-    def test_collector_cannot_pass_when_xcode_exports_no_observations(self):
+    def test_collector_rejects_missing_observations_or_conflicting_xcresult(self):
         manifest = {
             "id": "ole-swiftui-view-lifecycle", "journeys": [{"id": key} for key in external_apple.TESTS.values()],
             "revision": "pinned", "os_major": 18, "project": "App.xcodeproj",
             "scheme": "App", "app": "build/App.app",
         }
+
+        conflicting_export = False
 
         def invoke(args, **kwargs):
             if args[:2] == ["xcodebuild", "-version"]:
@@ -84,7 +100,10 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             if args[2:3] == ["create"]:
                 return SimpleNamespace(stdout=UDID)
             if args[2:4] == ["get", "test-results"]:
-                return SimpleNamespace(stdout=json.dumps(sample()))
+                report = json.dumps(sample())
+                if conflicting_export:
+                    report = report.replace('"result": "Passed"', '"result": "Failed", "result": "Passed"', 1)
+                return SimpleNamespace(stdout=report)
             if args[2:4] == ["export", "attachments"]:
                 destination = Path(args[args.index("--output-path") + 1])
                 destination.mkdir()
@@ -108,10 +127,14 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
               patch.object(external_apple.external, "verify_checkout", return_value=("source", 33)),
               patch.object(external_apple.apple, "_destination", return_value=(runtime, "model")),
               patch.object(external_apple.apple, "_invoke", side_effect=invoke),
-              patch.object(external_apple, "_log", side_effect=log),
-              self.assertRaisesRegex(RuntimeError, "Missing ViewLifecycle observations")):
+              patch.object(external_apple, "_log", side_effect=log)):
             root = Path(directory)
-            external_apple.run(manifest, root / "source", root / "out")
+            with self.assertRaisesRegex(RuntimeError, "Missing ViewLifecycle observations"):
+                external_apple.run(manifest, root / "source", root / "missing")
+            conflicting_export = True
+            with self.assertRaisesRegex(ValueError, "Duplicate key"):
+                external_apple.run(manifest, root / "source", root / "conflicting")
+            self.assertFalse((root / "conflicting" / "result.json").exists())
 
     def test_conditional_probe_taps_the_trailing_switch_control(self):
         probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]

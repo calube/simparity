@@ -14,7 +14,7 @@ import tempfile
 import time
 from uuid import UUID, uuid4
 
-from . import apple, external
+from . import apple, collect, external
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,7 +76,7 @@ def validate_attachments(directory: Path, outcomes: dict, udid: str) -> None:
     identifiers = {f"ViewLifecycleUITests/{method}": journey for method, journey in TESTS.items()}
     observations = {}
     filenames = set()
-    for test in json.loads((directory / "manifest.json").read_text()):
+    for test in collect.read(directory / "manifest.json"):
         identifier = test["testIdentifier"].removesuffix("()")
         for attachment in test["attachments"]:
             name = attachment["suggestedHumanReadableName"]
@@ -91,7 +91,7 @@ def validate_attachments(directory: Path, outcomes: dict, udid: str) -> None:
             path = directory / filename
             if path.is_symlink():
                 raise RuntimeError("ViewLifecycle observations must be regular files")
-            observations[journey] = _observation_matches(journey, json.loads(path.read_text()))
+            observations[journey] = _observation_matches(journey, collect.read(path))
             filenames.add(filename)
     if set(observations) != set(TESTS.values()):
         raise RuntimeError("Missing ViewLifecycle observations")
@@ -163,7 +163,7 @@ def run(manifest: dict, checkout: Path, output: Path) -> dict:
         raw = apple._invoke(["xcrun", "xcresulttool", "get", "test-results", "tests",
                              "--path", bundle]).stdout
         (output / "tests.json").write_text(raw)
-        report = json.loads(raw)
+        report = collect.read(output / "tests.json")
         outcomes = validate_xcresult(report, code, udid, runtime)
         apple._invoke(["xcrun", "xcresulttool", "export", "attachments",
                        "--path", bundle, "--output-path", output / "attachments"])
