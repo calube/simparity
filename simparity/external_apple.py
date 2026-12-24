@@ -105,6 +105,7 @@ def _log(command: list, path: Path, timeout: int) -> int:
 
 
 def run(manifest: dict, checkout: Path, output: Path) -> dict:
+    collection_started = time.monotonic()
     checkout, output = checkout.resolve(), output.resolve()
     if checkout == output or checkout in output.parents:
         raise RuntimeError("Apple output must be outside the external checkout")
@@ -183,6 +184,7 @@ def run(manifest: dict, checkout: Path, output: Path) -> dict:
         with suppress(RuntimeError):
             apple._invoke([*simctl, "shutdown", udid])
         apple._invoke([*simctl, "delete", udid])
+    result["collection_seconds"] = round(time.monotonic() - collection_started, 3)
     (output / "result.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     return result
 

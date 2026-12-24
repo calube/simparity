@@ -23,7 +23,11 @@ class ExternalManifestTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/compatibility.yml").read_text()
         build = workflow.index("python3 experiments/sp002/build.py")
         external_run = workflow.index("python3 -m simparity.external")
-        upload = workflow.index("name: external-view-lifecycle-linux")
+        upload = workflow.index("name: external-view-lifecycle-linux-trials")
+        step = workflow[build:upload]
+        self.assertIn("for trial in 1 2 3", step)
+        self.assertIn('worktree add -q --detach "$checkout" "$VIEW_LIFECYCLE_REVISION"', step)
+        self.assertIn('--out "runs/external/ViewLifecycle-linux/trial-$trial" || status=1', step)
         self.assertLess(build, external_run)
         self.assertLess(external_run, upload)
         self.assertIn("if: always() && matrix.backend == 'linux'", workflow[external_run:upload])
@@ -48,6 +52,41 @@ class ExternalManifestTests(unittest.TestCase):
 
 
 class ExternalEvidenceTests(unittest.TestCase):
+    def test_linux_collection_time_includes_overhead_around_build_and_journeys(self):
+        manifest = external.load_manifest(MANIFEST)
+        states = set()
+
+        def execute(command, *, cwd, env, **options):
+            if command[1] == "build":
+                (cwd / manifest["app"]).mkdir(parents=True)
+                return 2.0
+            states.add(env["ISIM_DATA"])
+            journey = next(item for item in manifest["journeys"] if item["id"] == cwd.name)
+            for filename in journey["outputs"]:
+                (cwd / filename).touch()
+            return 3.0
+
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.object(external.platform, "system", return_value="Linux"),
+              patch.object(external.platform, "machine", return_value="x86_64"),
+              patch.object(external, "verify_checkout", return_value=("source", 33)),
+              patch.object(external, "source_inventory", return_value=("source", 33)),
+              patch.object(external, "_git", return_value=manifest["revision"]),
+              patch.object(external, "runtime_environment", return_value={}),
+              patch.object(external.overlay, "verify", return_value={}),
+              patch.object(external.subprocess, "check_output", side_effect=["isim 0.36.0", "Swift 6.2.4"]),
+              patch.object(external, "_execute", side_effect=execute),
+              patch.object(external, "verify_assertions", return_value=[]),
+              patch.object(external.time, "monotonic", side_effect=[100.0, 114.0])):
+            root = Path(directory)
+            result = external.run(manifest, root / "source", root / "runtime", root / "out")
+            self.assertEqual(result, json.loads((root / "out/result.json").read_text()))
+        self.assertEqual(result["collection_seconds"], 14.0)
+        self.assertEqual(result["build_seconds"], 2.0)
+        self.assertEqual([journey["seconds"] for journey in result["journeys"]], [3.0, 3.0])
+        self.assertEqual(len(states), 2)
+        self.assertFalse(result["paired"])
+
     def test_conditional_content_rejects_stale_branch_even_when_switch_changes(self):
         assertions = external.load_manifest(MANIFEST)["journeys"][0]["assertions"]
         archived = ROOT / "evidence/ViewLifecycle"

@@ -135,6 +135,15 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Duplicate key"):
                 external_apple.run(manifest, root / "source", root / "conflicting")
             self.assertFalse((root / "conflicting" / "result.json").exists())
+            conflicting_export = False
+            with (patch.object(external_apple, "validate_attachments"),
+                  patch.object(external_apple.time, "monotonic",
+                               side_effect=[100.0, 107.0, 112.0, 115.0, 118.0, 123.0])):
+                result = external_apple.run(manifest, root / "source", root / "complete")
+            self.assertEqual(result, json.loads((root / "complete/result.json").read_text()))
+            self.assertEqual(result["collection_seconds"], 23.0)
+            self.assertEqual((result["build_seconds"], result["test_seconds"]), (5.0, 3.0))
+            self.assertFalse(result["paired"])
 
     def test_conditional_probe_taps_the_trailing_switch_control(self):
         probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]
@@ -157,8 +166,12 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         workflow = (external_apple.ROOT / ".github/workflows/compatibility.yml").read_text()
         job = workflow.split("\n  external-view-lifecycle-apple:\n", 1)[1]
         self.assertIn("needs: [collect, compare, compare-cohort2]", job)
+        self.assertIn("trial: [1, 2, 3]", job)
+        self.assertIn("fail-fast: false", job)
+        self.assertIn("timeout-minutes: 45", job)
+        self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", job)
         run = job.index("python3 -m simparity.external_apple")
-        save = job.index("name: external-view-lifecycle-apple")
+        save = job.index("name: external-view-lifecycle-apple-trial-${{ matrix.trial }}")
         self.assertIn("if: always()", job[run:save])
 
     def test_maps_both_real_test_methods_to_the_manifest_ids(self):
