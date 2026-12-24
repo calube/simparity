@@ -26,6 +26,13 @@ def sample():
 
 
 class ViewLifecycleReferenceTests(unittest.TestCase):
+    def test_conditional_probe_taps_the_trailing_switch_control(self):
+        probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]
+        self.assertRegex(
+            probe, r"toggle\.coordinate\(withNormalizedOffset: CGVector\(dx: 0\.9, dy: 0\.5\)\)\.tap\(\)"
+        )
+        self.assertNotIn("toggle.tap()", probe)
+
     def test_workflow_retains_reference_after_the_fixed_gates(self):
         workflow = (external_apple.ROOT / ".github/workflows/compatibility.yml").read_text()
         job = workflow.split("\n  external-view-lifecycle-apple:\n", 1)[1]

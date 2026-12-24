@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import XCTest
 
@@ -8,7 +9,8 @@ final class ViewLifecycleUITests: XCTestCase {
         let (app, toggle) = try openIfElse()
         Thread.sleep(forTimeInterval: 0.5)
         let before = try conditionalState(app, toggle)
-        toggle.tap()
+        // XCTest's switch frame spans the labeled row. The actuator is at its trailing end.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         Thread.sleep(forTimeInterval: 0.5)
         let after = try conditionalState(app, toggle)
         try retain([before, after], named: "conditional-content")
