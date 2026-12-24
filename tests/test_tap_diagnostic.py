@@ -22,6 +22,19 @@ def observations(variant):
 
 
 class TapDiagnostic(unittest.TestCase):
+    def test_workflow_gates_full_collection_without_scoring_diagnostic_output(self):
+        workflow = (collect.ROOT / ".github/workflows/compatibility.yml").read_text()
+        diagnostic, remainder = workflow.split("\n  apple-tap-diagnostic:\n", 1)[1].split(
+            "\n  cohort2-apple:\n", 1)
+        scored, comparison = remainder.split("\n  compare-cohort2:\n", 1)
+        self.assertIn("runs-on: macos-15-intel", diagnostic)
+        self.assertIn("python3 -m simparity.diagnose_taps --out runs/apple-tap-diagnostic", diagnostic)
+        self.assertIn("if: always()", diagnostic)
+        self.assertIn("name: apple-tap-diagnostic", diagnostic)
+        self.assertIn("needs: [harness, apple-tap-diagnostic]", scored)
+        self.assertIn("python3 -m simparity run apple --out runs/cohort2-apple", scored)
+        self.assertNotIn("apple-tap-diagnostic", comparison)
+
     def test_tap_failures_remain_visible_in_the_duplicate(self):
         results, messages = observations("duplicate")
         for probe in ("state.reinsert", "presentation.dismissal"):

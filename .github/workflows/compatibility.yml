@@ -144,9 +144,34 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  apple-tap-diagnostic:
+    name: Isolate Apple tap and runner startup failures
+    needs: harness
+    runs-on: macos-15-intel
+    timeout-minutes: 135
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Collect unscored tap observations on fresh simulators
+        run: |
+          python3 experiments/cohort2/extend.py runs/tap-fixture
+          cd runs/tap-fixture
+          python3 -m simparity.diagnose_taps --out runs/apple-tap-diagnostic
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: apple-tap-diagnostic
+          path: runs/tap-fixture/runs/apple-tap-diagnostic
+          if-no-files-found: error
+          retention-days: 14
+
   cohort2-apple:
     name: Collect Apple cohort 2
-    needs: harness
+    needs: [harness, apple-tap-diagnostic]
     runs-on: macos-15-intel
     # Six 1,200-second process watchdogs plus setup and artifact upload.
     timeout-minutes: 135
