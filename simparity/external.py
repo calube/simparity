@@ -82,11 +82,16 @@ def load_manifest(path: Path) -> dict:
             }:
                 raise ValueError("Unknown journey assertion")
             if assertion["type"] == "contains_regex":
-                if (set(assertion) != {"type", "file", "pattern"}
+                keys = {"type", "file", "pattern"}
+                if (set(assertion) not in (keys, keys | {"exclusive_pattern"})
                         or assertion["file"] not in outputs
                         or not isinstance(assertion["pattern"], str)):
                     raise ValueError("Invalid contains assertion")
                 re.compile(assertion["pattern"])
+                if "exclusive_pattern" in assertion:
+                    if not isinstance(assertion["exclusive_pattern"], str):
+                        raise ValueError("Invalid exclusive pattern")
+                    re.compile(assertion["exclusive_pattern"])
             else:
                 if (set(assertion) != {"type", "before", "after", "labels"}
                         or assertion["before"] not in outputs or assertion["after"] not in outputs
@@ -186,10 +191,16 @@ def verify_assertions(directory: Path, assertions: list[dict]) -> list[dict]:
         if assertion["type"] == "contains_regex":
             text = (directory / assertion["file"]).read_text(errors="replace")
             matches = len(re.findall(assertion["pattern"], text, re.MULTILINE))
-            if matches < 1 or not re.search(assertion["pattern"], _visible_view_dump(text), re.MULTILINE):
+            visible = _visible_view_dump(text)
+            expected = re.search(assertion["pattern"], visible, re.MULTILINE)
+            if matches < 1 or not expected:
                 raise JourneyFailure(
                     f"{assertion['file']} did not match {assertion['pattern']!r} in visible views"
                 )
+            if "exclusive_pattern" in assertion:
+                alternatives = list(re.finditer(assertion["exclusive_pattern"], visible, re.MULTILINE))
+                if len(alternatives) != 1 or alternatives[0].span() != expected.span():
+                    raise JourneyFailure(f"{assertion['file']} has ambiguous visible state")
             observations.append({"type": "contains_regex", "file": assertion["file"],
                                  "pattern": assertion["pattern"], "matches": matches})
         else:

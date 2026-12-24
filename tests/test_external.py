@@ -152,6 +152,31 @@ class ExternalEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(external.JourneyFailure, "Expected one timer"):
                 external.verify_assertions(path, [assertion])
 
+    def test_conditional_journey_rejects_conflicting_visible_states(self):
+        assertions = external.load_manifest(MANIFEST)["journeys"][0]["assertions"]
+        archived = ROOT / "evidence/ViewLifecycle"
+        before = (archived / "on.txt").read_text()
+        after = (archived / "off.txt").read_text()
+        stale_views = {
+            "switch": "  _TtC7SwiftUI10_SUISwitch (310 0; 51 x 31) text=on\n",
+            "branch": ("  UILabel (78.5 0; 24 x 25) text=on\n"
+                       "  _TtC7SwiftUI16_PassthroughView (0 41; 181 x 76)\n"
+                       "    UILabel (0 0; 53 x 20) text=@State\n"),
+            "duplicate": "  _TtC7SwiftUI10_SUISwitch (310 0; 51 x 31) text=off\n",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "on.txt").write_text(before)
+            (path / "off.txt").write_text(after)
+            external.verify_assertions(path, assertions)
+            for name, stale in stale_views.items():
+                with self.subTest(name=name):
+                    (path / "off.txt").write_text(after + "UIWindow (0 0; 393 x 852)\n" + stale)
+                    with self.assertRaises(external.JourneyFailure):
+                        external.verify_assertions(path, assertions)
+                    (path / "off.txt").write_text(after + "UIWindow (0 0; 393 x 852) hidden\n" + stale)
+                    external.verify_assertions(path, assertions)
+
     def test_timer_assertion_requires_every_timer_to_advance(self):
         def dump(state, appear):
             return ("  UILabel (0 0; 53 x 20) text=@State\n"
