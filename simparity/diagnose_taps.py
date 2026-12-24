@@ -1,0 +1,106 @@
+"""Isolate cohort-2 state and presentation taps without producing a score."""
+import argparse
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+from . import apple, collect
+
+
+SELECTORS = {
+    "order.distinct": "CountertopTests/CountertopTests/testDifferentOrdersAreNotCollapsed",
+    "order.retry": "CountertopTests/CountertopTests/testLostResponseAndRetry",
+    "ui.retry": "CountertopUITests/CountertopUITests/testRetryKeepsOneOrder",
+    "state.reinsert": "CountertopUITests/CountertopUITests/testConditionalStateResets",
+    "presentation.dismissal": "CountertopUITests/CountertopUITests/testSheetDismissal",
+    "text.unicodeLabel": "CountertopUITests/CountertopUITests/testUnicodeLabel",
+}
+TAP_PROBES = ("state.reinsert", "presentation.dismissal", "text.unicodeLabel")
+
+
+def validate(results, messages, variant):
+    methods = {key: path.rsplit("/", 1)[-1] for key, path in SELECTORS.items()}
+    collect.require(set(results) == set(methods.values()) and set(results.values()) <= {"pass", "fail"},
+                    "Incomplete tap diagnostic test inventory")
+    named = {key: results[method] for key, method in methods.items()}
+    collect.require(named["order.distinct"] == "pass", "Independent order control failed")
+    for name in collect.MUTATION["must_fail"]:
+        if variant == "duplicate":
+            collect.require(named[name] == "fail" and collect.retry_control(
+                "apple", name, messages.get(methods[name], [])), f"Negative control missed: {name}")
+        else:
+            collect.require(named[name] == "pass", f"Original order assertion failed: {name}")
+    return named
+
+
+def run(out: Path):
+    collect.require(collect.SUITE.get("version") == "2-exploratory", "Materialize the expanded cohort first")
+    collect.require(platform.system() == "Darwin", "tap diagnostic requires macOS and Xcode")
+    collect.require(all(collect.CASES.get(k) == v.rsplit("/", 1)[-1] for k, v in SELECTORS.items()),
+                    "Diagnostic selector no longer matches the fixed suite")
+    out = out.resolve()
+    collect.require(not out.is_relative_to(collect.ROOT / "Countertop"),
+                    "Evidence output must be outside the fixture")
+    identity = collect.contract()
+    out.mkdir(parents=True, exist_ok=False)
+    ledger = out / "diagnostic.json"
+    report = {"kind": "tap-isolation", "backend": "apple", "paired": False,
+              "contract": identity, "complete": False, "samples": {}}
+    collect.write(ledger, report)
+    seen = set()
+    profile = None
+    for trial in range(1, collect.SUITE["trials"] + 1):
+        for variant in collect.VARIANTS:
+            dest = out / f"{trial}-{variant}"
+            files = collect.fixture(variant == "duplicate")
+            collect.require(collect.fingerprint(files) == identity["fixtures"][variant],
+                            "Diagnostic source changed mid-run")
+            started = time.monotonic()
+            with tempfile.TemporaryDirectory(prefix="simparity-tap-") as tmp:
+                project = Path(tmp) / "Countertop"
+                for name, content in files.items():
+                    path = project / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(content)
+                results = apple.run(project, dest, collect.SUITE["device"], collect.SUITE["os_major"],
+                                    test_timeout=collect.apple_test_timeout(),
+                                    only_testing=tuple(SELECTORS.values()))
+            meta = collect.read(dest / "apple.json")
+            udid = uuid.UUID(meta["udid"])
+            version = {k: v for k, v in meta.items() if k not in ("test_exit", "udid", "failure_messages")}
+            collect.require(udid not in seen and (profile is None or version == profile),
+                            "Diagnostic simulator reused or profile changed")
+            seen.add(udid)
+            profile = version
+            report["samples"][dest.name] = {
+                "results": validate(results, meta["failure_messages"], variant),
+                "files": collect.raw_hashes(dest, "apple"),
+                "seconds": round(time.monotonic() - started, 3),
+            }
+            collect.write(ledger, report)
+    report["complete"] = True
+    collect.write(ledger, report)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        report = run(args.out)
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        print(f"Incomplete tap diagnostic: {exc}", file=sys.stderr)
+        return 2
+    for key, sample in report["samples"].items():
+        print(key, *(sample["results"][name] for name in TAP_PROBES))
+    return int(any(sample["results"][name] != "pass" for sample in report["samples"].values()
+                   for name in TAP_PROBES))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
