@@ -115,6 +115,43 @@ class ExternalEvidenceTests(unittest.TestCase):
                     "pattern": "_SUISwitch .* text=off$",
                 }])
 
+    def test_hidden_view_and_ancestor_cannot_satisfy_conditional_journey(self):
+        assertions = external.load_manifest(MANIFEST)["journeys"][0]["assertions"]
+        archived = ROOT / "evidence/ViewLifecycle"
+        before = (archived / "on.txt").read_text()
+        after = (archived / "off.txt").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "on.txt").write_text(before)
+            (path / "off.txt").write_text(after)
+            external.verify_assertions(path, assertions)
+            for original, hidden in (
+                ("_SUISwitch (310 0; 51 x 31) text=off",
+                 "_SUISwitch (310 0; 51 x 31) hidden text=off"),
+                ("_PassthroughView (16 16; 181 x 117)\n",
+                 "_PassthroughView (16 16; 181 x 117) hidden\n"),
+            ):
+                with self.subTest(original=original):
+                    self.assertEqual(after.count(original), 1)
+                    (path / "off.txt").write_text(after.replace(original, hidden))
+                    with self.assertRaises(external.JourneyFailure):
+                        external.verify_assertions(path, assertions)
+
+    def test_hidden_timers_cannot_satisfy_advancement(self):
+        timers = ("  UILabel (0 0; 53 x 20) text=@State\n"
+                  "  UILabel (112 0; 69 x 20) text=0:01 ago\n"
+                  "  UILabel (0 0; 74 x 20) text=onAppear\n"
+                  "  UILabel (112 0; 69 x 20) text=0:01 ago\n")
+        root = "UIView (0 0; 181 x 117)"
+        assertion = {"type": "timer_advanced", "before": "before.txt",
+                     "after": "after.txt", "labels": ["@State", "onAppear"]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "before.txt").write_text(root + "\n" + timers)
+            (path / "after.txt").write_text(root + " hidden\n" + timers.replace("0:01", "0:05"))
+            with self.assertRaisesRegex(external.JourneyFailure, "Expected one timer"):
+                external.verify_assertions(path, [assertion])
+
     def test_timer_assertion_requires_every_timer_to_advance(self):
         def dump(state, appear):
             return ("  UILabel (0 0; 53 x 20) text=@State\n"

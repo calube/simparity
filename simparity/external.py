@@ -25,6 +25,7 @@ from .linux import version_line
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / ".tools"
 SHA = re.compile(r"[0-9a-f]{40}")
+VIEW_LINE = re.compile(r"^( *)\S+ \([^)]*\)(?: (hidden)(?= |$))?")
 
 
 class JourneyFailure(RuntimeError):
@@ -162,22 +163,44 @@ def _timer_values(text: str, labels: list[str]) -> dict[str, int]:
     return values
 
 
+def _visible_view_dump(text: str) -> str:
+    """Mask explicitly hidden views and their descendants in an isim dump."""
+    lines = []
+    hidden_depth = None
+    for line in text.split("\n"):
+        view = VIEW_LINE.match(line)
+        if view:
+            depth = len(view[1])
+            if hidden_depth is not None and depth <= hidden_depth:
+                hidden_depth = None
+            if hidden_depth is None and view[2]:
+                hidden_depth = depth
+        # Keep a line boundary so filtering cannot join unrelated neighbors.
+        lines.append(line if hidden_depth is None else "")
+    return "\n".join(lines)
+
+
 def verify_assertions(directory: Path, assertions: list[dict]) -> list[dict]:
     observations = []
     for assertion in assertions:
         if assertion["type"] == "contains_regex":
             text = (directory / assertion["file"]).read_text(errors="replace")
             matches = len(re.findall(assertion["pattern"], text, re.MULTILINE))
-            if matches < 1:
+            if matches < 1 or not re.search(assertion["pattern"], _visible_view_dump(text), re.MULTILINE):
                 raise JourneyFailure(
-                    f"{assertion['file']} did not match {assertion['pattern']!r}"
+                    f"{assertion['file']} did not match {assertion['pattern']!r} in visible views"
                 )
             observations.append({"type": "contains_regex", "file": assertion["file"],
                                  "pattern": assertion["pattern"], "matches": matches})
         else:
             labels = assertion["labels"]
-            before = _timer_values((directory / assertion["before"]).read_text(errors="replace"), labels)
-            after = _timer_values((directory / assertion["after"]).read_text(errors="replace"), labels)
+            before_text = (directory / assertion["before"]).read_text(errors="replace")
+            after_text = (directory / assertion["after"]).read_text(errors="replace")
+            before = _timer_values(before_text, labels)
+            after = _timer_values(after_text, labels)
+            if (before != _timer_values(_visible_view_dump(before_text), labels)
+                    or after != _timer_values(_visible_view_dump(after_text), labels)):
+                raise JourneyFailure("Timer observations differ in visible views")
             if any(after[label] <= before[label] for label in labels):
                 raise JourneyFailure(f"Timers did not advance: {before} -> {after}")
             observations.append({"type": "timer_advanced", "before_seconds": before,
