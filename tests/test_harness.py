@@ -180,6 +180,24 @@ class Evidence(unittest.TestCase):
                 self.assertEqual(main(), expected)
             self.assertEqual((out / "report.json").exists(), expected == 1)
 
+    def test_arm64_collection_rejects_profile_drift_in_the_sixth_sample(self):
+        expected = {"architecture": "arm64", "runtime_version": "18.6",
+                    "runtime_build": "22G86", "xcode_build": "16F6"}
+        correct = ({}, {}, expected)
+        wrong = ({}, {}, dict(expected, runtime_build="22G90"))
+        with patch.object(collect.platform, "system", return_value="Darwin"), \
+                patch.object(collect.platform, "machine", return_value="arm64"), \
+                patch.object(collect.apple, "run") as run, \
+                patch.object(collect, "inspect", side_effect=[correct] * 5 + [wrong]), \
+                patch.object(collect, "raw_hashes", return_value={}), \
+                redirect_stdout(io.StringIO()):
+            target = self.root / "wrong-apple-profile"
+            with self.assertRaisesRegex(ValueError, "ARM64 reference profile changed"):
+                collect.collect("apple", target, require_arm64_reference=True)
+        self.assertEqual(run.call_count, 6)
+        self.assertTrue(all(call.kwargs == {"test_timeout": 900} for call in run.call_args_list))
+        self.assertFalse(collect.read(target / "run.json")["complete"])
+
     def test_compare_pipeline_with_synthetic_xcresult_export(self):
         # Simulated transcripts exist only in this temporary directory.
         target = self.root / "apple"

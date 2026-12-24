@@ -30,10 +30,10 @@ jobs:
             image: debian:13
             minutes: 40
           - backend: apple
-            # Use the Intel pool while arm64 capacity is constrained. Keep the v1 iOS 18 profile.
-            runner: macos-15-intel
+            # Test v1 XCTest startup on the ARM64 host used by the tap diagnostic.
+            runner: macos-15
             image: ''
-            # Six serial builds took an estimated 84 minutes on Intel.
+            # Keep the existing budget for six serial builds.
             minutes: 120
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
@@ -57,7 +57,13 @@ jobs:
           python-version: '3.13'
       - if: matrix.backend == 'linux'
         run: python3 setup.py
-      - run: python3 -m simparity run ${{ matrix.backend }} --out runs/${{ matrix.backend }}
+      - if: matrix.backend == 'linux'
+        run: python3 -m simparity run linux --out runs/linux
+      - name: Collect v1 on the pinned ARM64 reference
+        if: matrix.backend == 'apple'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+        run: python3 -m simparity run apple --require-arm64-reference --out runs/apple
       - name: Build and measure the isolated SP-001 runtime
         if: matrix.backend == 'linux'
         run: |

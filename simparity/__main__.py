@@ -15,6 +15,8 @@ def main():
     run = subs.add_parser("run", help="collect one backend and check its controls")
     run.add_argument("backend", choices=("linux", "apple"))
     run.add_argument("--out", type=Path, required=True)
+    run.add_argument("--require-arm64-reference", action="store_true",
+                     help="Require the tested ARM64 iOS 18.6 and Xcode 16.4 reference profile")
     compare = subs.add_parser("compare", help="compare evidence, exit 1 unless all probes pass on both")
     compare.add_argument("--linux", type=Path)
     compare.add_argument("--apple", type=Path)
@@ -28,7 +30,8 @@ def main():
     args = parser.parse_args()
     try:
         if args.action == "run":
-            collect(args.backend, args.out, sp001=args.sp001, sp002=args.sp002)
+            collect(args.backend, args.out, sp001=args.sp001, sp002=args.sp002,
+                    require_arm64_reference=args.require_arm64_reference)
             observations, _ = load(args.out, args.backend, sp001=args.sp001, sp002=args.sp002)
             for key, values in observations.items():
                 print(key, *values)

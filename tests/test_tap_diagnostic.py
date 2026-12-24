@@ -39,11 +39,11 @@ class TapDiagnostic(unittest.TestCase):
     def test_arm64_reference_requires_the_same_xcode_and_ios_build(self):
         profile = {"architecture": "arm64", "runtime_version": "18.6",
                    "runtime_build": "22G86", "xcode_build": "16F6"}
-        diagnose_taps.validate_arm64_reference(profile)
+        collect.validate_arm64_reference(profile)
         for key, different in (("architecture", "x86_64"), ("runtime_build", "22G90"),
                                ("runtime_version", "18.5"), ("xcode_build", "16E140")):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "ARM64 reference"):
-                diagnose_taps.validate_arm64_reference(dict(profile, **{key: different}))
+                collect.validate_arm64_reference(dict(profile, **{key: different}))
 
     def test_tap_failures_remain_visible_in_the_duplicate(self):
         results, messages = observations("duplicate")
