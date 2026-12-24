@@ -134,6 +134,23 @@ class ExternalEvidenceTests(unittest.TestCase):
                         self.assertIn("pinned build", str(failure.exception))
                         build.assert_not_called()
 
+    def test_conditional_journey_requires_switch_state_from_the_switch_row(self):
+        assertions = external.load_manifest(MANIFEST)["journeys"][0]["assertions"]
+        archived = ROOT / "evidence/ViewLifecycle"
+        before = (archived / "on.txt").read_text()
+        after = (archived / "off.txt").read_text()
+        switch = "_TtC7SwiftUI10_SUISwitch (310 0; 51 x 31) text=on"
+        decorative = "UILabel (0 0; 361 x 31) text=Example _SUISwitch illustration text=on"
+        self.assertEqual(before.count(switch), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "off.txt").write_text(after)
+            (path / "on.txt").write_text(before + decorative + "\n")
+            external.verify_assertions(path, assertions)
+            (path / "on.txt").write_text(before.replace(switch, decorative))
+            with self.assertRaises(external.JourneyFailure):
+                external.verify_assertions(path, assertions)
+
     def test_ui_assertion_accepts_observed_switch_state(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
