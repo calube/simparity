@@ -147,7 +147,9 @@ jobs:
   apple-tap-diagnostic:
     name: Isolate Apple tap and runner startup failures
     needs: harness
-    runs-on: macos-15-intel
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     timeout-minutes: 135
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -160,7 +162,7 @@ jobs:
         run: |
           python3 experiments/cohort2/extend.py runs/tap-fixture
           cd runs/tap-fixture
-          python3 -m simparity.diagnose_taps --out runs/apple-tap-diagnostic
+          python3 -m simparity.diagnose_taps --require-arm64 --out runs/apple-tap-diagnostic
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -27,13 +27,23 @@ class TapDiagnostic(unittest.TestCase):
         diagnostic, remainder = workflow.split("\n  apple-tap-diagnostic:\n", 1)[1].split(
             "\n  cohort2-apple:\n", 1)
         scored, comparison = remainder.split("\n  compare-cohort2:\n", 1)
-        self.assertIn("runs-on: macos-15-intel", diagnostic)
-        self.assertIn("python3 -m simparity.diagnose_taps --out runs/apple-tap-diagnostic", diagnostic)
+        self.assertIn("runs-on: macos-15\n", diagnostic)
+        self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", diagnostic)
+        self.assertIn("python3 -m simparity.diagnose_taps --require-arm64 --out runs/apple-tap-diagnostic", diagnostic)
         self.assertIn("if: always()", diagnostic)
         self.assertIn("name: apple-tap-diagnostic", diagnostic)
         self.assertIn("needs: [harness, apple-tap-diagnostic]", scored)
         self.assertIn("python3 -m simparity run apple --out runs/cohort2-apple", scored)
         self.assertNotIn("apple-tap-diagnostic", comparison)
+
+    def test_arm64_reference_requires_the_same_xcode_and_ios_build(self):
+        profile = {"architecture": "arm64", "runtime_version": "18.6",
+                   "runtime_build": "22G86", "xcode_build": "16F6"}
+        diagnose_taps.validate_arm64_reference(profile)
+        for key, different in (("architecture", "x86_64"), ("runtime_build", "22G90"),
+                               ("runtime_version", "18.5"), ("xcode_build", "16E140")):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "ARM64 reference"):
+                diagnose_taps.validate_arm64_reference(dict(profile, **{key: different}))
 
     def test_tap_failures_remain_visible_in_the_duplicate(self):
         results, messages = observations("duplicate")

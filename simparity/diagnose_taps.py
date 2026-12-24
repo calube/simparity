@@ -37,9 +37,18 @@ def validate(results, messages, variant):
     return named
 
 
-def run(out: Path):
+def validate_arm64_reference(profile: dict) -> None:
+    expected = {"architecture": "arm64", "runtime_version": "18.6",
+                "runtime_build": "22G86", "xcode_build": "16F6"}
+    collect.require(all(profile.get(key) == value for key, value in expected.items()),
+                    f"ARM64 reference profile changed: {profile}")
+
+
+def run(out: Path, *, require_arm64: bool = False):
     collect.require(collect.SUITE.get("version") == "2-exploratory", "Materialize the expanded cohort first")
     collect.require(platform.system() == "Darwin", "tap diagnostic requires macOS and Xcode")
+    if require_arm64:
+        collect.require(platform.machine() == "arm64", "ARM64 reference requires an ARM64 host")
     collect.require(all(collect.CASES.get(k) == v.rsplit("/", 1)[-1] for k, v in SELECTORS.items()),
                     "Diagnostic selector no longer matches the fixed suite")
     out = out.resolve()
@@ -72,6 +81,8 @@ def run(out: Path):
             meta = collect.read(dest / "apple.json")
             udid = uuid.UUID(meta["udid"])
             version = {k: v for k, v in meta.items() if k not in ("test_exit", "udid", "failure_messages")}
+            if require_arm64:
+                validate_arm64_reference(version)
             collect.require(udid not in seen and (profile is None or version == profile),
                             "Diagnostic simulator reused or profile changed")
             seen.add(udid)
@@ -90,9 +101,11 @@ def run(out: Path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--require-arm64", action="store_true",
+                        help="Require ARM64 with the iOS and Xcode builds from the Intel diagnostic")
     args = parser.parse_args()
     try:
-        report = run(args.out)
+        report = run(args.out, require_arm64=args.require_arm64)
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print(f"Incomplete tap diagnostic: {exc}", file=sys.stderr)
         return 2
