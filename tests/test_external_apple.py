@@ -170,6 +170,7 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         self.assertIn("fail-fast: false", job)
         self.assertIn("timeout-minutes: 45", job)
         self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", job)
+        self.assertIn("--require-pilot-profile", job)
         run = job.index("python3 -m simparity.external_apple")
         save = job.index("name: external-view-lifecycle-apple-trial-${{ matrix.trial }}")
         self.assertIn("if: always()", job[run:save])
@@ -178,6 +179,52 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         self.assertEqual(external_apple.validate_xcresult(sample(), 0, UDID, RUNTIME), {
             "conditional-content": "pass", "elapsed-time": "pass",
         })
+
+    def test_ci_profile_selects_the_measured_runtime_when_a_newer_patch_is_installed(self):
+        model = {"name": "iPhone 15", "identifier": "model"}
+        pinned = {
+            "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-18-6",
+            "isAvailable": True, **RUNTIME,
+        }
+        newer = dict(pinned, identifier="com.apple.CoreSimulator.SimRuntime.iOS-18-7",
+                     version="18.7", buildversion="22H20")
+        catalog = {"runtimes": [pinned, newer], "devicetypes": [model]}
+        select = external_apple.apple._destination
+        self.assertEqual(select(catalog, "iPhone 15", 18), (newer, "model"))
+        self.assertEqual(
+            select(catalog, "iPhone 15", 18, runtime_pin=("18.6", "22G86")),
+            (pinned, "model"),
+        )
+        catalog["runtimes"] = [dict(pinned, buildversion="22G85"), newer]
+        with self.assertRaisesRegex(RuntimeError, "No available simulator"):
+            select(catalog, "iPhone 15", 18, runtime_pin=("18.6", "22G86"))
+
+    def test_ci_profile_rejects_runner_drift_before_creating_a_simulator(self):
+        manifest = external_apple.external.load_manifest(
+            external_apple.ROOT / "experiments/external/view-lifecycle.json"
+        )
+        for architecture, version in (
+            ("arm64", "Xcode 16.4\nBuild version 16F6"),
+            ("x86_64", "Xcode 16.4\nBuild version 16F5"),
+        ):
+            with (self.subTest(architecture=architecture, version=version),
+                  TemporaryDirectory() as directory,
+                  patch.object(external_apple.platform, "machine", return_value=architecture),
+                  patch.object(external_apple.external, "verify_checkout", return_value=("source", 33)),
+                  patch.object(external_apple.apple, "_invoke", return_value=SimpleNamespace(stdout=version))
+                  as invoke):
+                root = Path(directory)
+                with self.assertRaisesRegex(RuntimeError, "pilot Xcode build and architecture"):
+                    external_apple.run(manifest, root / "source", root / "out", require_pilot_profile=True)
+                invoke.assert_called_once_with(["xcodebuild", "-version"])
+
+    def test_ci_profile_rejects_a_mismatched_xcresult_architecture(self):
+        report = sample()
+        report["devices"][0]["architecture"] = "arm64"
+        with self.assertRaisesRegex(RuntimeError, "does not match the selected simulator"):
+            external_apple.validate_xcresult(
+                report, 0, UDID, RUNTIME, expected_architecture="x86_64"
+            )
 
     def test_unmatched_os_device_or_incomplete_inventory_cannot_pass(self):
         for variant in ("os", "device", "missing", "skip", "exit"):

@@ -332,6 +332,7 @@ jobs:
           git -C runs/external/ViewLifecycle-source fetch --depth=1 https://github.com/ole/swiftui-view-lifecycle.git "$revision"
           git -C runs/external/ViewLifecycle-source checkout --detach FETCH_HEAD
           python3 -m simparity.external_apple \
+            --require-pilot-profile \
             --manifest experiments/external/view-lifecycle.json \
             --checkout runs/external/ViewLifecycle-source \
             --out runs/external/ViewLifecycle-apple

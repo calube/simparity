@@ -27,6 +27,6 @@ The machine-readable `result.json` never promotes a Linux observation to a paire
 
 Linux collects three trials in clean worktrees using the same SP-002 build. Each trial starts with fresh simulator state for both journeys. If a trial fails, the job collects the remaining trials before reporting failure. The archive retains each trial separately.
 
-Three Apple jobs start after the Linux job and both fixed comparisons finish successfully. Each builds the same pinned revision, installs it on a fresh iPhone 15 / iOS 18 simulator, and runs two XCUITests from a separate host. Its archive keeps the XCTest bundle, switch and timer snapshots, and portable XCTest export. Stable pairing requires three valid samples per platform under the same contract. M4 also requires two additional apps.
+Three Apple jobs start after the Linux job and both fixed comparisons finish successfully. Each builds the same pinned revision, installs it on a fresh iPhone 15 simulator, and runs two XCUITests from a separate host. CI requires the pilot profile of iOS 18.6 (22G86), Xcode 16.4 (16F6), and x86_64. Each archive keeps the XCTest bundle, switch and timer snapshots, and portable XCTest export. Stable pairing requires three valid samples per platform under the same contract. M4 also requires two additional apps.
 
 Completed samples record `collection_seconds` from source and runtime checks through evidence validation and cleanup. Build and test timings remain available for individual phases. CI step duration also includes fetching or checking out the source.
