@@ -25,4 +25,8 @@ The machine-readable `result.json` never promotes a Linux observation to a paire
 | `linux_red` | The app ran but a declared Linux assertion failed. | 0 |
 | `incomplete` | Tooling, source integrity, build, launch, or evidence collection failed. | 0 |
 
-The Apple job starts after the Linux job and both fixed comparisons finish successfully. It builds the same pinned revision, installs the app on a fresh iPhone 15 / iOS 18 simulator, and runs two XCUITests from a separate host. It keeps the XCTest bundle, recorded switch and timer snapshots, and the portable XCTest export. A single valid reference sample establishes feasibility. Stable paired results still require three valid samples on each platform under the same contract, and M4 requires two additional apps.
+Linux collects three trials in clean worktrees using the same SP-002 build. Each trial starts with fresh simulator state for both journeys. If a trial fails, the job collects the remaining trials before reporting failure. The archive retains each trial separately.
+
+Three Apple jobs start after the Linux job and both fixed comparisons finish successfully. Each builds the same pinned revision, installs it on a fresh iPhone 15 simulator, and runs two XCUITests from a separate host. CI requires the pilot profile of iOS 18.6 (22G86), Xcode 16.4 (16F6), and x86_64. Each archive keeps the XCTest bundle, switch and timer snapshots, and portable XCTest export. Stable pairing requires three valid samples per platform under the same contract. M4 also requires two additional apps.
+
+Completed samples record `collection_seconds` from source and runtime checks through evidence validation and cleanup. Build and test timings remain available for individual phases. CI step duration also includes fetching or checking out the source.

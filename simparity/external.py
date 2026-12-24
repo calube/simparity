@@ -243,6 +243,7 @@ def _execute(command: list[Path | str], *, cwd: Path, env: dict[str, str], log: 
 
 
 def run(manifest: dict, checkout: Path, runtime: Path, output: Path) -> dict:
+    collection_started = time.monotonic()
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("External app adapter requires x86_64 Linux")
     checkout = checkout.resolve()
@@ -312,6 +313,7 @@ def run(manifest: dict, checkout: Path, runtime: Path, output: Path) -> dict:
         "profile": {"device": manifest["device"], "os_major": manifest["os_major"]},
         "runtime": {"isim": isim_version, "swift": swift_version, "overlay": overlay_identity},
         "build_seconds": build_seconds,
+        "collection_seconds": round(time.monotonic() - collection_started, 3),
         "journeys": journeys,
     }
     with (output / "result.json").open("x") as handle:

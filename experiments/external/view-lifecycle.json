@@ -17,9 +17,9 @@
       "script": "wait 0.5; taptext if/else; wait 0.5; dump views on.txt; tap 351 338; wait 0.5; dump views off.txt; shot off.png; quit",
       "outputs": ["on.txt", "off.txt", "off.png"],
       "assertions": [
-        {"type": "contains_regex", "file": "on.txt", "pattern": "_SUISwitch .* text=on$", "exclusive_pattern": "_SUISwitch .* text=(?:on|off)$"},
+        {"type": "contains_regex", "file": "on.txt", "pattern": "^ *_TtC7SwiftUI10_SUISwitch .* text=on$", "exclusive_pattern": "^ *_TtC7SwiftUI10_SUISwitch .* text=(?:on|off)$"},
         {"type": "contains_regex", "file": "on.txt", "pattern": "^ +UILabel \\([^\\n]*\\) text=on\\n(?: +_Tt[^\\n]*\\n){1,6} +UILabel \\([^\\n]*\\) text=@State$", "exclusive_pattern": "^ +UILabel \\([^\\n]*\\) text=(?:on|off)\\n(?: +_Tt[^\\n]*\\n){1,6} +UILabel \\([^\\n]*\\) text=@State$"},
-        {"type": "contains_regex", "file": "off.txt", "pattern": "_SUISwitch .* text=off$", "exclusive_pattern": "_SUISwitch .* text=(?:on|off)$"},
+        {"type": "contains_regex", "file": "off.txt", "pattern": "^ *_TtC7SwiftUI10_SUISwitch .* text=off$", "exclusive_pattern": "^ *_TtC7SwiftUI10_SUISwitch .* text=(?:on|off)$"},
         {"type": "contains_regex", "file": "off.txt", "pattern": "^ +UILabel \\([^\\n]*\\) text=off\\n(?: +_Tt[^\\n]*\\n){1,6} +UILabel \\([^\\n]*\\) text=@State$", "exclusive_pattern": "^ +UILabel \\([^\\n]*\\) text=(?:on|off)\\n(?: +_Tt[^\\n]*\\n){1,6} +UILabel \\([^\\n]*\\) text=@State$"}
       ]
     },

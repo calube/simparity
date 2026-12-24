@@ -10,8 +10,9 @@ import time
 from uuid import UUID, uuid4
 
 
-def _destination(catalog: dict, device: str, major: int) -> tuple[dict, str]:
-    """Select the newest installed patch that actually supports this model."""
+def _destination(catalog: dict, device: str, major: int, *,
+                 runtime_pin: tuple[str, str] | None = None) -> tuple[dict, str]:
+    """Select the newest compatible runtime, or the requested version and build."""
     matches = []
     for runtime in catalog["runtimes"]:
         if runtime.get("isAvailable") is not True:
@@ -21,12 +22,15 @@ def _destination(catalog: dict, device: str, major: int) -> tuple[dict, str]:
         version = tuple(map(int, runtime["version"].split(".")))
         if version[0] != major:
             continue
+        if runtime_pin is not None and (runtime["version"], runtime["buildversion"]) != runtime_pin:
+            continue
         models = runtime.get("supportedDeviceTypes", catalog.get("devicetypes", []))
         for model in models:
             if model["name"] == device:
                 matches.append((version, runtime, model["identifier"]))
     if not matches:
-        raise RuntimeError(f"No available simulator for {device} on iOS {major}")
+        target = f"{runtime_pin[0]} ({runtime_pin[1]})" if runtime_pin else str(major)
+        raise RuntimeError(f"No available simulator for {device} on iOS {target}")
     _, runtime, model_id = max(matches, key=lambda row: row[0])
     return runtime, model_id
 

@@ -109,7 +109,7 @@ jobs:
           ln -s "$PWD/runs/sp002-tools" runs/cohort2/runs/sp002-tools
           cd runs/cohort2
           python3 -m simparity run linux --sp002 --out runs/cohort2-sp002
-      - name: Build unchanged ViewLifecycle and run two Linux journeys
+      - name: Collect three Linux ViewLifecycle trials
         if: matrix.backend == 'linux'
         env:
           VIEW_LIFECYCLE_REVISION: 14f55a35db7e3845cd99b159c2d3ee41bcac023c
@@ -120,18 +120,22 @@ jobs:
           git -C runs/external/ViewLifecycle-source remote add origin \
             https://github.com/ole/swiftui-view-lifecycle.git
           git -C runs/external/ViewLifecycle-source fetch --depth=1 origin "$VIEW_LIFECYCLE_REVISION"
-          git -C runs/external/ViewLifecycle-source checkout -q --detach FETCH_HEAD
-          test "$(git -C runs/external/ViewLifecycle-source rev-parse HEAD)" = \
-            "$VIEW_LIFECYCLE_REVISION"
-          python3 -m simparity.external \
-            --manifest experiments/external/view-lifecycle.json \
-            --checkout runs/external/ViewLifecycle-source \
-            --runtime runs/sp002-tools \
-            --out runs/external/ViewLifecycle-linux
+          status=0
+          for trial in 1 2 3; do
+            checkout="$PWD/runs/external/ViewLifecycle-source-$trial"
+            git -C runs/external/ViewLifecycle-source \
+              worktree add -q --detach "$checkout" "$VIEW_LIFECYCLE_REVISION"
+            python3 -m simparity.external \
+              --manifest experiments/external/view-lifecycle.json \
+              --checkout "$checkout" \
+              --runtime runs/sp002-tools \
+              --out "runs/external/ViewLifecycle-linux/trial-$trial" || status=1
+          done
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.backend == 'linux'
         with:
-          name: external-view-lifecycle-linux
+          name: external-view-lifecycle-linux-trials
           path: runs/external/ViewLifecycle-linux
           if-no-files-found: error
           retention-days: 14
@@ -302,9 +306,15 @@ jobs:
           retention-days: 14
 
   external-view-lifecycle-apple:
-    name: Collect one Apple ViewLifecycle reference sample
+    name: Collect Apple ViewLifecycle trial ${{ matrix.trial }}
     needs: [collect, compare, compare-cohort2]
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3]
     runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -322,13 +332,14 @@ jobs:
           git -C runs/external/ViewLifecycle-source fetch --depth=1 https://github.com/ole/swiftui-view-lifecycle.git "$revision"
           git -C runs/external/ViewLifecycle-source checkout --detach FETCH_HEAD
           python3 -m simparity.external_apple \
+            --require-pilot-profile \
             --manifest experiments/external/view-lifecycle.json \
             --checkout runs/external/ViewLifecycle-source \
             --out runs/external/ViewLifecycle-apple
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: external-view-lifecycle-apple
+          name: external-view-lifecycle-apple-trial-${{ matrix.trial }}
           path: runs/external/ViewLifecycle-apple
           if-no-files-found: warn
           retention-days: 14

@@ -5,6 +5,7 @@ import argparse
 from contextlib import suppress
 import json
 from pathlib import Path
+import platform
 import plistlib
 import re
 import shutil
@@ -22,6 +23,9 @@ PROBE = ROOT / "experiments/external/ViewLifecycleUITests.swift"
 BUNDLE_ID = "net.oleb.ViewLifecycle"
 DEVICE = "iPhone 15"
 TESTS = {"testConditionalContent": "conditional-content", "testElapsedTime": "elapsed-time"}
+REFERENCE_RUNTIME = ("18.6", "22G86")
+REFERENCE_XCODE = ("16.4", "16F6")
+REFERENCE_ARCHITECTURE = "x86_64"
 
 
 def _test_identifiers(nodes):
@@ -31,7 +35,8 @@ def _test_identifiers(nodes):
         yield from _test_identifiers(node.get("children", []))
 
 
-def validate_xcresult(report: dict, exit_code: int, udid: str, runtime: dict) -> dict:
+def validate_xcresult(report: dict, exit_code: int, udid: str, runtime: dict, *,
+                      expected_architecture: str | None = None) -> dict:
     devices = report["devices"]
     if len(devices) != 1:
         raise RuntimeError("Expected exactly one simulator in the external XCResult")
@@ -40,6 +45,7 @@ def validate_xcresult(report: dict, exit_code: int, udid: str, runtime: dict) ->
         actual["platform"] != "iOS Simulator" or actual["deviceId"].upper() != udid
         or actual["modelName"] != DEVICE or actual["osBuildNumber"] != runtime["buildversion"]
         or actual["osVersion"] != runtime["version"]
+        or (expected_architecture is not None and actual["architecture"] != expected_architecture)
     ):
         raise RuntimeError("External XCResult device does not match the selected simulator")
     outcomes, failures = apple.parse_results(report)
@@ -104,7 +110,8 @@ def _log(command: list, path: Path, timeout: int) -> int:
         return apple._invoke(command, log=stream, timeout=timeout).returncode
 
 
-def run(manifest: dict, checkout: Path, output: Path) -> dict:
+def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: bool = False) -> dict:
+    collection_started = time.monotonic()
     checkout, output = checkout.resolve(), output.resolve()
     if checkout == output or checkout in output.parents:
         raise RuntimeError("Apple output must be outside the external checkout")
@@ -118,9 +125,16 @@ def run(manifest: dict, checkout: Path, output: Path) -> dict:
     match = re.fullmatch(r"Xcode (\S+)\s+Build version (\S+)", version)
     if not match or tuple(map(int, match[1].split("."))) < (16, 3):
         raise RuntimeError("Xcode 16.3 or newer is required for the ViewLifecycle test host")
+    if require_pilot_profile and (
+        match.groups() != REFERENCE_XCODE or platform.machine() != REFERENCE_ARCHITECTURE
+    ):
+        raise RuntimeError("ViewLifecycle replication requires the pilot Xcode build and architecture")
     simctl = ["xcrun", "simctl"]
     listing = apple._invoke([*simctl, "list", "--json"], timeout=240)
-    runtime, model = apple._destination(json.loads(listing.stdout), DEVICE, manifest["os_major"])
+    runtime, model = apple._destination(
+        json.loads(listing.stdout), DEVICE, manifest["os_major"],
+        runtime_pin=REFERENCE_RUNTIME if require_pilot_profile else None,
+    )
     created = apple._invoke([*simctl, "create", f"ViewLifecycle-{uuid4().hex[:12]}",
                              model, runtime["identifier"]])
     udid = str(UUID(created.stdout.strip())).upper()
@@ -164,7 +178,10 @@ def run(manifest: dict, checkout: Path, output: Path) -> dict:
                              "--path", bundle]).stdout
         (output / "tests.json").write_text(raw)
         report = collect.read(output / "tests.json")
-        outcomes = validate_xcresult(report, code, udid, runtime)
+        outcomes = validate_xcresult(
+            report, code, udid, runtime,
+            expected_architecture=REFERENCE_ARCHITECTURE if require_pilot_profile else None,
+        )
         apple._invoke(["xcrun", "xcresulttool", "export", "attachments",
                        "--path", bundle, "--output-path", output / "attachments"])
         validate_attachments(output / "attachments", outcomes, udid)
@@ -183,6 +200,7 @@ def run(manifest: dict, checkout: Path, output: Path) -> dict:
         with suppress(RuntimeError):
             apple._invoke([*simctl, "shutdown", udid])
         apple._invoke([*simctl, "delete", udid])
+    result["collection_seconds"] = round(time.monotonic() - collection_started, 3)
     (output / "result.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     return result
 
@@ -192,9 +210,14 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--checkout", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--require-pilot-profile", action="store_true",
+                        help="Require the iOS runtime, Xcode build and architecture of the pilot")
     args = parser.parse_args()
     try:
-        result = run(external.load_manifest(args.manifest), args.checkout, args.out)
+        result = run(
+            external.load_manifest(args.manifest), args.checkout, args.out,
+            require_pilot_profile=args.require_pilot_profile,
+        )
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError,
             subprocess.SubprocessError) as exc:
         print(f"Incomplete ViewLifecycle Apple evidence: {exc}", file=sys.stderr)
