@@ -49,6 +49,10 @@ def _parse_tree(nodes):
         kind = node["nodeType"]
         if kind == "Test Case":
             name = node["nodeIdentifier"].rsplit("/", 1)[-1].removesuffix("()")
+            if node.get("result") == "Failed" and re.fullmatch(r"[\w.-]+-Runner \(\d+\) encountered an error", name):
+                detail = next((child["name"] for child in node.get("children", [])
+                               if child["nodeType"] == "Failure Message"), name)
+                raise RuntimeError(f"XCTest runner error: {detail[:200]}")
             if not re.fullmatch(r"test\w+", name) or name in outcomes or owner:
                 raise RuntimeError(f"Invalid or repeated test method {name!r}")
             if node.get("result") not in statuses:

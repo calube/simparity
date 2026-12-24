@@ -69,6 +69,17 @@ class ResultParsing(unittest.TestCase):
         self.assertEqual(outcomes, {"testRetry": "pass", "testBug": "fail", "testPending": "skip"})
         self.assertEqual(failures, {"testBug": [MESSAGE]})
 
+    def test_xcresult_runner_initialization_error_is_rejected_as_infrastructure(self):
+        data = {"testNodes": [{"nodeType": "UI test bundle", "result": "Failed", "children": [{
+            "nodeType": "Test Case", "result": "Failed",
+            "nodeIdentifier": "CountertopUITests-Runner (1) encountered an error",
+            "children": [{"name": "The test runner failed to initialize for UI testing. "
+                          "(Underlying Error: Timed out waiting for AX loaded notification)",
+                          "nodeType": "Failure Message", "result": "Failed"}],
+        }]}]}
+        with self.assertRaisesRegex(RuntimeError, "XCTest runner error: .*AX loaded notification"):
+            apple.parse_results(data)
+
     def test_failure_must_agree_with_its_enclosing_xcode_groups(self):
         for group in ("Test Plan", "Unit test bundle", "UI test bundle", "Test Suite"):
             for status, child in (
