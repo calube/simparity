@@ -69,6 +69,17 @@ class ResultParsing(unittest.TestCase):
         self.assertEqual(outcomes, {"testRetry": "pass", "testBug": "fail", "testPending": "skip"})
         self.assertEqual(failures, {"testBug": [MESSAGE]})
 
+    def test_xcresult_runner_initialization_error_is_rejected_as_infrastructure(self):
+        data = {"testNodes": [{"nodeType": "UI test bundle", "result": "Failed", "children": [{
+            "nodeType": "Test Case", "result": "Failed",
+            "nodeIdentifier": "CountertopUITests-Runner (1) encountered an error",
+            "children": [{"name": "The test runner failed to initialize for UI testing. "
+                          "(Underlying Error: Timed out waiting for AX loaded notification)",
+                          "nodeType": "Failure Message", "result": "Failed"}],
+        }]}]}
+        with self.assertRaisesRegex(RuntimeError, "XCTest runner error: .*AX loaded notification"):
+            apple.parse_results(data)
+
     def test_failure_must_agree_with_its_enclosing_xcode_groups(self):
         for group in ("Test Plan", "Unit test bundle", "UI test bundle", "Test Suite"):
             for status, child in (
@@ -156,6 +167,16 @@ class SimulatorRun(unittest.TestCase):
     def execute(self):
         return apple.run(self.project, self.output, "iPhone 15", 18)
 
+    def test_diagnostic_selectors_preserve_the_watchdog_and_destination(self):
+        selector = "CountertopUITests/CountertopUITests/testSheetDismissal"
+        self.test_timeout = 1200
+        result = apple.run(self.project, self.output, "iPhone 15", 18,
+                           test_timeout=1200, only_testing=(selector,))
+        command = next(args for args in self.calls if args[:2] == ["xcodebuild", "test"])
+        self.assertIn("-only-testing:" + selector, command)
+        self.assertIn(f"platform=iOS Simulator,id={UDID}", command)
+        self.assertEqual(result, {"testRetry": "pass"})
+
     def test_rejects_conflicting_xcresult_os_version_even_if_build_matches(self):
         self.data["devices"][0]["osVersion"] = "26.0"
         with self.assertRaisesRegex(RuntimeError, "XCResult device"):
@@ -164,6 +185,8 @@ class SimulatorRun(unittest.TestCase):
 
     def test_success_records_runtime_and_deletes_only_the_new_simulator(self):
         self.assertEqual(self.execute(), {"testRetry": "pass"})
+        command = next(args for args in self.calls if args[:2] == ["xcodebuild", "test"])
+        self.assertFalse(any(arg.startswith("-only-testing:") for arg in command))
         self.assertEqual(self.calls[-1], ["xcrun", "simctl", "delete", UDID])
         meta = json.loads((self.output / "apple.json").read_text())
         self.assertEqual(meta["xcode_build"], "16F6")

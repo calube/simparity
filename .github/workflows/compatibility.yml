@@ -30,10 +30,10 @@ jobs:
             image: debian:13
             minutes: 40
           - backend: apple
-            # Use the Intel pool while arm64 capacity is constrained. Keep the v1 iOS 18 profile.
-            runner: macos-15-intel
+            # Test v1 XCTest startup on the ARM64 host used by the tap diagnostic.
+            runner: macos-15
             image: ''
-            # Six serial builds took an estimated 84 minutes on Intel.
+            # Keep the existing budget for six serial builds.
             minutes: 120
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
@@ -57,7 +57,13 @@ jobs:
           python-version: '3.13'
       - if: matrix.backend == 'linux'
         run: python3 setup.py
-      - run: python3 -m simparity run ${{ matrix.backend }} --out runs/${{ matrix.backend }}
+      - if: matrix.backend == 'linux'
+        run: python3 -m simparity run linux --out runs/linux
+      - name: Collect v1 on the pinned ARM64 reference
+        if: matrix.backend == 'apple'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+        run: python3 -m simparity run apple --require-arm64-reference --out runs/apple
       - name: Build and measure the isolated SP-001 runtime
         if: matrix.backend == 'linux'
         run: |
@@ -103,6 +109,32 @@ jobs:
           ln -s "$PWD/runs/sp002-tools" runs/cohort2/runs/sp002-tools
           cd runs/cohort2
           python3 -m simparity run linux --sp002 --out runs/cohort2-sp002
+      - name: Build unchanged ViewLifecycle and run two Linux journeys
+        if: matrix.backend == 'linux'
+        env:
+          VIEW_LIFECYCLE_REVISION: 14f55a35db7e3845cd99b159c2d3ee41bcac023c
+        run: |
+          set -eu
+          mkdir -p runs/external
+          git init -q runs/external/ViewLifecycle-source
+          git -C runs/external/ViewLifecycle-source remote add origin \
+            https://github.com/ole/swiftui-view-lifecycle.git
+          git -C runs/external/ViewLifecycle-source fetch --depth=1 origin "$VIEW_LIFECYCLE_REVISION"
+          git -C runs/external/ViewLifecycle-source checkout -q --detach FETCH_HEAD
+          test "$(git -C runs/external/ViewLifecycle-source rev-parse HEAD)" = \
+            "$VIEW_LIFECYCLE_REVISION"
+          python3 -m simparity.external \
+            --manifest experiments/external/view-lifecycle.json \
+            --checkout runs/external/ViewLifecycle-source \
+            --runtime runs/sp002-tools \
+            --out runs/external/ViewLifecycle-linux
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.backend == 'linux'
+        with:
+          name: external-view-lifecycle-linux
+          path: runs/external/ViewLifecycle-linux
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.backend == 'linux'
         with:
@@ -118,10 +150,39 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  apple-tap-diagnostic:
+    name: Isolate Apple tap and runner startup failures
+    needs: harness
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    timeout-minutes: 135
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Collect unscored tap observations on fresh simulators
+        run: |
+          python3 experiments/cohort2/extend.py runs/tap-fixture
+          cd runs/tap-fixture
+          python3 -m simparity.diagnose_taps --require-arm64 --out runs/apple-tap-diagnostic
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: apple-tap-diagnostic
+          path: runs/tap-fixture/runs/apple-tap-diagnostic
+          if-no-files-found: error
+          retention-days: 14
+
   cohort2-apple:
     name: Collect Apple cohort 2
-    needs: harness
-    runs-on: macos-15-intel
+    needs: [harness, apple-tap-diagnostic]
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     # Six 1,200-second process watchdogs plus setup and artifact upload.
     timeout-minutes: 135
     steps:
@@ -135,7 +196,7 @@ jobs:
         run: |
           python3 experiments/cohort2/extend.py runs/cohort2
           cd runs/cohort2
-          python3 -m simparity run apple --out runs/cohort2-apple
+          python3 -m simparity run apple --require-arm64-reference --out runs/cohort2-apple
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -237,5 +298,37 @@ jobs:
         with:
           name: comparison
           path: runs/comparison
+          if-no-files-found: warn
+          retention-days: 14
+
+  external-view-lifecycle-apple:
+    name: Collect one Apple ViewLifecycle reference sample
+    needs: [collect, compare, compare-cohort2]
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Build unchanged ViewLifecycle and collect XCUITest results
+        run: |
+          set -eu
+          revision=$(python3 -c 'from pathlib import Path; from simparity.external import load_manifest; print(load_manifest(Path("experiments/external/view-lifecycle.json"))["revision"])')
+          mkdir -p runs/external
+          git init -q runs/external/ViewLifecycle-source
+          git -C runs/external/ViewLifecycle-source fetch --depth=1 https://github.com/ole/swiftui-view-lifecycle.git "$revision"
+          git -C runs/external/ViewLifecycle-source checkout --detach FETCH_HEAD
+          python3 -m simparity.external_apple \
+            --manifest experiments/external/view-lifecycle.json \
+            --checkout runs/external/ViewLifecycle-source \
+            --out runs/external/ViewLifecycle-apple
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: external-view-lifecycle-apple
+          path: runs/external/ViewLifecycle-apple
           if-no-files-found: warn
           retention-days: 14

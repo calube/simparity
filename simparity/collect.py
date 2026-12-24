@@ -137,8 +137,22 @@ def apple_test_timeout():
     return 1200 if SUITE.get("version") == "2-exploratory" else 900
 
 
-def collect(backend, out, *, sp001=False, sp002=False):
+def require_arm64_host():
+    require(platform.machine() == "arm64", "ARM64 reference requires an ARM64 host")
+
+
+def validate_arm64_reference(profile):
+    expected = {"architecture": "arm64", "runtime_version": "18.6",
+                "runtime_build": "22G86", "xcode_build": "16F6"}
+    require(all(profile.get(key) == value for key, value in expected.items()),
+            f"ARM64 reference profile changed: {profile}")
+
+
+def collect(backend, out, *, sp001=False, sp002=False, require_arm64_reference=False):
     check_backend(backend, sp001, sp002)
+    if require_arm64_reference:
+        require(backend == "apple", "ARM64 reference requires Apple collection")
+        require_arm64_host()
     adapter = linux if backend == "linux" else apple
     identity = contract()
     if backend == "linux":
@@ -173,7 +187,9 @@ def collect(backend, out, *, sp001=False, sp002=False):
                            {"test_timeout": apple_test_timeout()})
                 adapter.run(project, dest, SUITE["device"], SUITE["os_major"], **options)
                 row["seconds"] = round(time.monotonic() - start, 3)
-            statuses, _, _ = inspect(dest, backend)
+            statuses, _, profile = inspect(dest, backend)
+            if require_arm64_reference:
+                validate_arm64_reference(profile)
             row.update(results=statuses, files=raw_hashes(dest, backend))
             print(statuses, flush=True)
     report["complete"] = True

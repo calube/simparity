@@ -49,6 +49,10 @@ def _parse_tree(nodes):
         kind = node["nodeType"]
         if kind == "Test Case":
             name = node["nodeIdentifier"].rsplit("/", 1)[-1].removesuffix("()")
+            if node.get("result") == "Failed" and re.fullmatch(r"[\w.-]+-Runner \(\d+\) encountered an error", name):
+                detail = next((child["name"] for child in node.get("children", [])
+                               if child["nodeType"] == "Failure Message"), name)
+                raise RuntimeError(f"XCTest runner error: {detail[:200]}")
             if not re.fullmatch(r"test\w+", name) or name in outcomes or owner:
                 raise RuntimeError(f"Invalid or repeated test method {name!r}")
             if node.get("result") not in statuses:
@@ -100,7 +104,7 @@ def _invoke(args, *, timeout=60, log=None):
 
 
 def run(project: Path, output: Path, device: str, os_major: int,
-        *, test_timeout: int = 900) -> dict[str, str]:
+        *, test_timeout: int = 900, only_testing: tuple[str, ...] = ()) -> dict[str, str]:
     """Collect named test outcomes. Callers check the exact inventory against the manifest."""
     if not isinstance(test_timeout, int) or not 900 <= test_timeout <= 1800:
         raise RuntimeError("Apple test watchdog must be between 900 and 1800 seconds")
@@ -109,12 +113,12 @@ def run(project: Path, output: Path, device: str, os_major: int,
         output.mkdir(parents=True, exist_ok=True)
         if any(output.iterdir()):
             raise RuntimeError("Use a fresh Apple evidence directory")
-        return _run(project, output, device, os_major, test_timeout)
+        return _run(project, output, device, os_major, test_timeout, only_testing)
     except (OSError, KeyError, ValueError, TypeError, AttributeError, IndexError) as exc:
         raise RuntimeError(f"Invalid or unavailable Apple Simulator evidence: {exc}") from exc
 
 
-def _run(project, output, device, os_major, test_timeout):
+def _run(project, output, device, os_major, test_timeout, only_testing):
     version = _invoke(["xcodebuild", "-version"]).stdout.strip()
     match = re.fullmatch(r"Xcode (\S+)\s+Build version (\S+)", version)
     if not match or int(match[1].split(".")[0]) < 16:
@@ -167,6 +171,7 @@ def _run(project, output, device, os_major, test_timeout):
                 "xcodebuild", "test", "-project", str(project / "Countertop.xcodeproj"),
                 "-scheme", "Countertop", "-destination", f"platform=iOS Simulator,id={udid}",
                 "-parallel-testing-enabled", "NO", "-derivedDataPath", derived,
+                *(f"-only-testing:{selector}" for selector in only_testing),
                 "-resultBundlePath", str(bundle),
             ]
             with (output / "xcodebuild.log").open("w") as log:
