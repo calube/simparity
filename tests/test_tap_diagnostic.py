@@ -33,7 +33,10 @@ class TapDiagnostic(unittest.TestCase):
         self.assertIn("if: always()", diagnostic)
         self.assertIn("name: apple-tap-diagnostic", diagnostic)
         self.assertIn("needs: [harness, apple-tap-diagnostic]", scored)
-        self.assertIn("python3 -m simparity run apple --out runs/cohort2-apple", scored)
+        self.assertIn("runs-on: macos-15\n", scored)
+        self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", scored)
+        self.assertIn("timeout-minutes: 135\n", scored)
+        self.assertIn("python3 -m simparity run apple --require-arm64-reference --out runs/cohort2-apple", scored)
         self.assertNotIn("apple-tap-diagnostic", comparison)
 
     def test_arm64_reference_requires_the_same_xcode_and_ios_build(self):

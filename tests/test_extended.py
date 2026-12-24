@@ -66,7 +66,10 @@ class Extended(unittest.TestCase):
             "\n  compare-cohort2:\n", 1)[0]
         self.assertIn("timeout-minutes: 135", apple_job)
         self.assertEqual(workflow.count("experiments/cohort2/extend.py runs/cohort2"), 3)
-        self.assertEqual(workflow.count("python3 -m simparity run apple --out runs/cohort2-apple"), 1)
+        self.assertEqual(
+            workflow.count("python3 -m simparity run apple --require-arm64-reference --out runs/cohort2-apple"),
+            1,
+        )
         self.assertEqual(workflow.count("python3 -m simparity run linux --sp001 --out runs/cohort2-linux"), 1)
         self.assertEqual(workflow.count("python3 -m simparity run linux --sp002 --out runs/cohort2-sp002"), 1)
         self.assertIn("--apple runs/cohort2-apple --out runs/cohort2-comparison", workflow)
