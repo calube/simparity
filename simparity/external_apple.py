@@ -53,6 +53,52 @@ def validate_xcresult(report: dict, exit_code: int, udid: str, runtime: dict) ->
     return {TESTS[test]: outcome for test, outcome in outcomes.items()}
 
 
+def _observation_matches(journey: str, payload: object) -> bool:
+    if journey == "conditional-content":
+        if not isinstance(payload, list) or len(payload) != 2 or any(
+            not isinstance(state, dict) or set(state) != {"switchOn", "branch"}
+            or type(state["switchOn"]) is not bool or not isinstance(state["branch"], str)
+            for state in payload
+        ):
+            raise RuntimeError("Invalid ViewLifecycle switch observations")
+        return payload == [{"switchOn": True, "branch": "on"}, {"switchOn": False, "branch": "off"}]
+    if not isinstance(payload, dict) or set(payload) != {"@State", "onAppear"} or any(
+        not isinstance(values, list) or len(values) != 2
+        or any(type(value) is not int or value < 0 for value in values)
+        for values in payload.values()
+    ):
+        raise RuntimeError("Invalid ViewLifecycle timer observations")
+    return all(after > before for before, after in payload.values())
+
+
+def validate_attachments(directory: Path, outcomes: dict, udid: str) -> None:
+    """Replay the two Swift assertions against their exported observations."""
+    identifiers = {f"ViewLifecycleUITests/{method}": journey for method, journey in TESTS.items()}
+    observations = {}
+    filenames = set()
+    for test in json.loads((directory / "manifest.json").read_text()):
+        identifier = test["testIdentifier"].removesuffix("()")
+        for attachment in test["attachments"]:
+            name = attachment["suggestedHumanReadableName"]
+            if not name.startswith("ViewLifecycle_"):
+                continue
+            journey = identifiers.get(identifier)
+            filename = attachment["exportedFileName"]
+            if (journey is None or not name.endswith("." + journey) or journey in observations
+                    or attachment["deviceId"].upper() != udid or filename in filenames
+                    or Path(filename).name != filename or Path(filename).suffix != ".json"):
+                raise RuntimeError("Unexpected ViewLifecycle observation identity")
+            path = directory / filename
+            if path.is_symlink():
+                raise RuntimeError("ViewLifecycle observations must be regular files")
+            observations[journey] = _observation_matches(journey, json.loads(path.read_text()))
+            filenames.add(filename)
+    if set(observations) != set(TESTS.values()):
+        raise RuntimeError("Missing ViewLifecycle observations")
+    if {key: "pass" if passed else "fail" for key, passed in observations.items()} != outcomes:
+        raise RuntimeError("ViewLifecycle observations disagree with XCTest outcomes")
+
+
 def _log(command: list, path: Path, timeout: int) -> int:
     with path.open("x") as stream:
         return apple._invoke(command, log=stream, timeout=timeout).returncode
@@ -121,6 +167,7 @@ def run(manifest: dict, checkout: Path, output: Path) -> dict:
         outcomes = validate_xcresult(report, code, udid, runtime)
         apple._invoke(["xcrun", "xcresulttool", "export", "attachments",
                        "--path", bundle, "--output-path", output / "attachments"])
+        validate_attachments(output / "attachments", outcomes, udid)
         if external.verify_checkout(checkout, manifest) != source:
             raise RuntimeError("ViewLifecycle source changed during reference collection")
         result = {

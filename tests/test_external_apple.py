@@ -1,3 +1,8 @@
+import json
+from pathlib import Path
+import plistlib
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -26,6 +31,88 @@ def sample():
 
 
 class ViewLifecycleReferenceTests(unittest.TestCase):
+    def test_replays_observations_and_rejects_misattributed_or_false_pass_evidence(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = []
+            for index, (method, journey) in enumerate(external_apple.TESTS.items()):
+                manifest.append({
+                    "testIdentifier": f"ViewLifecycleUITests/{method}()",
+                    "attachments": [{"deviceId": UDID, "exportedFileName": f"{index}.json",
+                                     "suggestedHumanReadableName": f"ViewLifecycle_0_export.{journey}"}],
+                })
+            listing = root / "manifest.json"
+            listing.write_text(json.dumps(manifest))
+            switched = [{"switchOn": True, "branch": "on"}, {"switchOn": False, "branch": "off"}]
+            timers = {"@State": [3, 8], "onAppear": [3, 7]}
+            (root / "0.json").write_text(json.dumps(switched))
+            (root / "1.json").write_text(json.dumps(timers))
+            green = {"conditional-content": "pass", "elapsed-time": "pass"}
+            external_apple.validate_attachments(root, green, UDID)
+            (root / "0.json").write_text(json.dumps([switched[0], switched[0]]))
+            with self.assertRaisesRegex(RuntimeError, "disagree"):
+                external_apple.validate_attachments(root, green, UDID)
+            red = dict(green)
+            red["conditional-content"] = "fail"
+            external_apple.validate_attachments(root, red, UDID)
+            attachment = manifest[0]["attachments"][0]
+            for key, value in (("deviceId", "unrelated"), ("exportedFileName", "../0.json")):
+                with self.subTest(key=key):
+                    original = attachment[key]
+                    attachment[key] = value
+                    listing.write_text(json.dumps(manifest))
+                    with self.assertRaisesRegex(RuntimeError, "identity"):
+                        external_apple.validate_attachments(root, red, UDID)
+                    attachment[key] = original
+            manifest[0]["attachments"].append(attachment)
+            listing.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(RuntimeError, "identity"):
+                external_apple.validate_attachments(root, red, UDID)
+
+    def test_collector_cannot_pass_when_xcode_exports_no_observations(self):
+        manifest = {
+            "id": "ole-swiftui-view-lifecycle", "journeys": [{"id": key} for key in external_apple.TESTS.values()],
+            "revision": "pinned", "os_major": 18, "project": "App.xcodeproj",
+            "scheme": "App", "app": "build/App.app",
+        }
+
+        def invoke(args, **kwargs):
+            if args[:2] == ["xcodebuild", "-version"]:
+                return SimpleNamespace(stdout="Xcode 16.4\nBuild version 16F6")
+            if args[2:4] == ["list", "--json"]:
+                return SimpleNamespace(stdout="{}")
+            if args[2:3] == ["create"]:
+                return SimpleNamespace(stdout=UDID)
+            if args[2:4] == ["get", "test-results"]:
+                return SimpleNamespace(stdout=json.dumps(sample()))
+            if args[2:4] == ["export", "attachments"]:
+                destination = Path(args[args.index("--output-path") + 1])
+                destination.mkdir()
+                (destination / "manifest.json").write_text("[]")
+            return SimpleNamespace(returncode=0)
+
+        def log(args, *unused):
+            if args[:2] == ["xcodebuild", "build"]:
+                derived = Path(args[args.index("-derivedDataPath") + 1])
+                info = derived / "Build/Products/Debug-iphonesimulator/App.app/Info.plist"
+                info.parent.mkdir(parents=True)
+                info.write_bytes(plistlib.dumps({"CFBundleIdentifier": external_apple.BUNDLE_ID}))
+            if args[:2] == ["xcodebuild", "test"]:
+                bundle = Path(args[args.index("-resultBundlePath") + 1])
+                bundle.mkdir()
+                (bundle / "Info.plist").touch()
+            return 0
+
+        runtime = dict(RUNTIME, identifier="iOS-18-6")
+        with (TemporaryDirectory() as directory,
+              patch.object(external_apple.external, "verify_checkout", return_value=("source", 33)),
+              patch.object(external_apple.apple, "_destination", return_value=(runtime, "model")),
+              patch.object(external_apple.apple, "_invoke", side_effect=invoke),
+              patch.object(external_apple, "_log", side_effect=log),
+              self.assertRaisesRegex(RuntimeError, "Missing ViewLifecycle observations")):
+            root = Path(directory)
+            external_apple.run(manifest, root / "source", root / "out")
+
     def test_conditional_probe_taps_the_trailing_switch_control(self):
         probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]
         self.assertRegex(
