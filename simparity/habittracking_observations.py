@@ -18,6 +18,20 @@ COUNT_SECTION = re.compile(
 )
 
 
+def require_stepper(snapshot: str) -> None:
+    visible = _visible_view_dump(snapshot)
+    sections = list(COUNT_SECTION.finditer(visible))
+    steppers = list(re.finditer(r"^( +)_TtC7SwiftUI11_SUIStepper \(", visible, re.MULTILINE))
+    if len(sections) != 1 or len(steppers) != 1:
+        raise RuntimeError("Expected one visible HabitTracking count and stepper")
+    section, stepper = sections[0], steppers[0]
+    child_indent = section[1] + "  "
+    between = visible[section.end():stepper.start()].splitlines()
+    if (stepper.start() < section.end() or stepper[1] != child_indent
+            or any(line and not line.startswith(child_indent) for line in between)):
+        raise RuntimeError("HabitTracking stepper outside the completion row")
+
+
 def _label_count(visible: str, label: str) -> int:
     return len(re.findall(rf"^ +UILabel \([^\n]+\) text={re.escape(label)}$",
                           visible, re.MULTILINE))

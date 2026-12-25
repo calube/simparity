@@ -127,6 +127,7 @@ def _journey(work: Path, build_app: Callable[[Path], Path], output: Path, journe
             "xcodebuild", "test", "-project", work / "host/Countertop.xcodeproj",
             "-scheme", "Countertop", "-destination", f"platform=iOS Simulator,id={device}",
             "-parallel-testing-enabled", "NO", "-derivedDataPath", work / "test-derived",
+            f"MODULE_CACHE_DIR={work / 'ModuleCache.noindex'}",
             f"-only-testing:CountertopUITests/{CLASS}/{METHODS[journey]}", "-resultBundlePath", bundle,
         ], output / "xcodebuild.log", 900)
         if code not in (0, 65) or not (bundle / "Info.plist").is_file():

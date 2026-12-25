@@ -87,6 +87,9 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
                     "CFBundleIdentifier": reference.BUNDLE_ID, "CFBundleExecutable": "HabitTracking",
                 }))
             if args[:2] == ["xcodebuild", "test"]:
+                self.assertEqual(timeout, 900)
+                self.assertIn(f"MODULE_CACHE_DIR={derived_dirs[-1].parent / 'ModuleCache.noindex'}", args)
+                self.assertNotIn(args[args.index("-derivedDataPath") + 1], derived_dirs)
                 bundle = args[args.index("-resultBundlePath") + 1]
                 bundle.mkdir()
                 (bundle / "Info.plist").touch()

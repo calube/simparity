@@ -13,8 +13,10 @@ def detail(name, count, *, hidden=False):
         f"UIWindow (0 0; 393 x 852){visibility}\n"
         f"  UILabel (0 0; 120 x 21) text={name}\n"
         "  UILabel (0 0; 120 x 21) text=HABIT COMPLETION COUNT\n"
-        "  _TtC7SwiftUI14_SUIStepper (0 0; 200 x 21)\n"
+        "  _TtC7SwiftUI16_PassthroughView (0 24; 313 x 32)\n"
         f"    UILabel (0 0; 20 x 21) text={count}\n"
+        "    _TtC7SwiftUI16_PassthroughView (18 16; 193 x 0)\n"
+        "    _TtC7SwiftUI11_SUIStepper (219 0; 94 x 32)\n"
     )
 
 def habit_list(name=None):
@@ -51,6 +53,30 @@ class HabitTrackingObservationsTests(unittest.TestCase):
                                                     detail(evidence.TARGET, 2, hidden=True),
                                                     control, control))
         self.assertFalse(evidence.completion_matches(before, after, after + after, control, control))
+
+    def test_replay_requires_one_visible_stepper_in_each_count_row(self):
+        stepper = "    _TtC7SwiftUI11_SUIStepper (219 0; 94 x 32)"
+        with TemporaryDirectory() as tmp:
+            trial = Path(tmp)
+            for folder in ("save", "completion"):
+                (trial / folder).mkdir()
+            for name, title in (("empty", None), ("saved", evidence.TARGET), ("relaunched", evidence.TARGET)):
+                (trial / "save" / f"{name}.txt").write_text(habit_list(title))
+            for name, count in (("before", 0), ("after", 2), ("relaunched", 2),
+                                ("control-before", 0), ("control-after", 0)):
+                title = evidence.CONTROL if name.startswith("control") else evidence.TARGET
+                (trial / "completion" / f"{name}.txt").write_text(detail(title, count))
+            self.assertEqual(linux.replay(trial)["completion"], "pass")
+            for path in (trial / "completion").glob("*.txt"):
+                original = path.read_text()
+                for replacement in ("", stepper + " hidden", stepper + "\n" + stepper, stepper[2:]):
+                    with self.subTest(file=path.name, replacement=replacement):
+                        path.write_text(original.replace(stepper, replacement))
+                        with self.assertRaisesRegex(RuntimeError, "stepper"):
+                            linux.replay(trial)
+                path.write_text(original)
+            (trial / "completion/after.txt").write_text(detail(evidence.TARGET, 1))
+            self.assertEqual(linux.replay(trial)["completion"], "fail")
 
     def test_missing_window_invalidates_the_collection(self):
         with TemporaryDirectory() as directory:

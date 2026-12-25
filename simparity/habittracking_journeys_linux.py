@@ -68,6 +68,8 @@ def replay(output: Path) -> dict[str, str]:
     save_views = _snapshots(save, ("empty", "saved", "relaunched"))
     count_views = _snapshots(completion, ("before", "after", "relaunched",
                                           "control-before", "control-after"))
+    for view in count_views:
+        probe.require_stepper(view)
     return {"save": "pass" if probe.save_matches(*save_views) else "fail",
             "completion": "pass" if probe.completion_matches(*count_views) else "fail"}
 
