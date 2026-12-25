@@ -153,6 +153,26 @@ jobs:
           path: runs/cohort2/runs/cohort2-sp002
           if-no-files-found: error
           retention-days: 14
+      - name: Measure the isolated HabitTracking Linux header change
+        if: matrix.backend == 'linux'
+        run: |
+          set -eu
+          revision=$(python3 -c 'from simparity.habittracking_apple import REVISION; print(REVISION)')
+          mkdir -p runs/external
+          git init -q runs/external/HabitTracking-source
+          git -C runs/external/HabitTracking-source fetch --depth=1 https://github.com/tahabozdemir/HabitTrackingSwiftUI.git "$revision"
+          git -C runs/external/HabitTracking-source checkout -q --detach FETCH_HEAD
+          python3 -m simparity.habittracking_linux \
+            --checkout runs/external/HabitTracking-source \
+            --runtime runs/sp002-tools \
+            --out runs/external/HabitTracking-linux-build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.backend == 'linux'
+        with:
+          name: habittracking-linux-build
+          path: runs/external/HabitTracking-linux-build
+          if-no-files-found: warn
+          retention-days: 14
 
   apple-tap-diagnostic:
     name: Isolate Apple tap and runner startup failures

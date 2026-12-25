@@ -73,6 +73,7 @@ def run(checkout: Path, output: Path) -> dict:
         "source": {key: pin[key] for key in ("revision", "source_sha256", "source_file_count")},
         "profile": {"xcode_version": version, "xcode_build": build,
                     "architecture": architecture, "sdk_version": sdk_version},
+        "fixture_sha256": sha256(FIXTURE.read_bytes()).hexdigest(),
         "typecheck_exit": typecheck, "build_exit": compiled,
         "collection_seconds": round(time.monotonic() - started, 3),
         "sha256": {name: sha256((output / name).read_bytes()).hexdigest()

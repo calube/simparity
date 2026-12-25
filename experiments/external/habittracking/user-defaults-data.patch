@@ -1,0 +1,20 @@
+diff --git a/isim/sdk/System/Library/Frameworks/Foundation.framework/Headers/NSUserDefaults.h b/isim/sdk/System/Library/Frameworks/Foundation.framework/Headers/NSUserDefaults.h
+--- a/isim/sdk/System/Library/Frameworks/Foundation.framework/Headers/NSUserDefaults.h
++++ b/isim/sdk/System/Library/Frameworks/Foundation.framework/Headers/NSUserDefaults.h
+@@ -1,7 +1,7 @@
+ #pragma once
+ #import <Foundation/NSObject.h>
+ NS_ASSUME_NONNULL_BEGIN
+-@class NSString, NSArray, NSDictionary<KeyType, ObjectType>;
++@class NSString, NSArray, NSData, NSDictionary<KeyType, ObjectType>;
+ /* isim: persisted as an XML plist in the app container (Library/Preferences/<bundle id>.plist). */
+ FOUNDATION_EXPORT NSString *const NSGlobalDomain;
+ @interface NSUserDefaults : NSObject
+@@ -9,6 +9,7 @@
+ - (nullable instancetype)initWithSuiteName:(nullable NSString *)suitename;
+ - (NSDictionary<NSString *, id> *)dictionaryRepresentation;
+ - (nullable id)objectForKey:(NSString *)defaultName;
++- (nullable NSData *)dataForKey:(NSString *)defaultName;
+ - (void)setObject:(nullable id)value forKey:(NSString *)defaultName;
+ - (void)removeObjectForKey:(NSString *)defaultName;
+ - (NSInteger)integerForKey:(NSString *)defaultName;
