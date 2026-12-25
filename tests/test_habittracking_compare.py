@@ -47,3 +47,21 @@ class HabitTrackingComparisonTests(unittest.TestCase):
     def test_apple_replay_rejects_an_incomplete_inventory(self):
         with self.assertRaisesRegex(ValueError, "Incomplete HabitTracking Apple trials"):
             pairing._apple([Path("trial-1"), Path("trial-3")])
+
+    def test_rehashed_launch_keeps_its_process_identity(self):
+        started = ("2026-12-24 23:56:36.438 HabitTracking[148:68b400] isim: "
+                   "launching HabitTracking (com.bozdemir.HabitTracking) on iPhone 15\n")
+        stopped = ("2026-12-24 23:56:42.384 HabitTracking[148:68b400] isim: "
+                   "application terminated\n")
+        with TemporaryDirectory() as directory:
+            original = Path(directory) / "save.log"
+            replacement = Path(directory) / "relaunch.log"
+            original.write_text(started + stopped)
+            replacement.write_text(started + stopped + "unrelated diagnostic\n")
+            self.assertNotEqual(overlay.sha(original), overlay.sha(replacement))
+            self.assertEqual(pairing._launch_identity(original), pairing._launch_identity(replacement))
+            for malformed in (started, stopped + started, started + stopped.replace("[148:", "[306:")):
+                with self.subTest(log=malformed):
+                    replacement.write_text(malformed)
+                    with self.assertRaisesRegex(ValueError, "launch and termination"):
+                        pairing._launch_identity(replacement)

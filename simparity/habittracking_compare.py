@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 import math
 from pathlib import Path
+import re
 import sys
 from uuid import UUID
 
@@ -13,6 +14,12 @@ from . import habittracking_journeys_linux as linux, habittracking_linux as comp
 TRIALS = (1, 2, 3)
 JOURNEYS = tuple(apple.METHODS)
 APP = {key: compiler.PIN[key] for key in ("revision", "source_sha256", "source_file_count")}
+LIFECYCLE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) "
+    r"HabitTracking\[(\d+):[0-9a-fA-F]+\] isim: "
+    r"(launching HabitTracking \(com\.bozdemir\.HabitTracking\) on iPhone 15|application terminated)$",
+    re.MULTILINE,
+)
 
 
 def _verify_files(directory: Path, expected: dict, *, apple_bundle: bool = False) -> None:
@@ -32,6 +39,15 @@ def _elapsed(record: dict) -> float:
     collect.require(type(value) in (float, int) and math.isfinite(value) and value >= 0,
                     "HabitTracking collection timing is invalid")
     return value
+
+
+def _launch_identity(log: Path) -> tuple[str, str]:
+    events = LIFECYCLE.findall(log.read_text(errors="replace"))
+    collect.require(len(events) == 2 and events[0][2].startswith("launching ")
+                    and events[1][2] == "application terminated" and events[0][1] == events[1][1],
+                    f"Expected one matching HabitTracking launch and termination: {log.name}")
+    started, pid, _ = events[0]
+    return started, pid
 
 
 def _linux(directory: Path, sp002: Path) -> tuple[list, list]:
@@ -56,9 +72,11 @@ def _linux(directory: Path, sp002: Path) -> tuple[list, list]:
         _verify_files(folder, hashes)
         for journey, logs in linux.LAUNCHES.items():
             for name in logs:
-                digest = hashes[f"{journey}/{name}.log"]
-                collect.require(digest not in launches, "HabitTracking Linux launch reused")
-                launches.add(digest)
+                log = f"{journey}/{name}.log"
+                collect.require(log in hashes, f"Missing HabitTracking launch log: {log}")
+                identity = _launch_identity(folder / log)
+                collect.require(identity not in launches, "HabitTracking Linux launch reused")
+                launches.add(identity)
         replay = linux.replay(folder)
         collect.require(replay == sample["journeys"], "HabitTracking Linux observation disagrees")
         outcomes.append(replay)
