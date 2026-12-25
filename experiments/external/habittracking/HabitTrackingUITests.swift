@@ -96,7 +96,13 @@ final class HabitTrackingUITests: XCTestCase {
         let other = title == target ? control : target
         guard !app.staticTexts.matching(identifier: other).allElementsBoundByIndex.contains(where: \.isHittable)
         else { throw ObservationError.ambiguous }
-        let stepper = try onlyVisible(app.steppers)
+        // XCTest reports the Stepper summary separately from its tappable increment button.
+        let steppers = app.steppers
+        guard steppers.firstMatch.waitForExistence(timeout: 3) else { throw ObservationError.unavailable }
+        let matches = steppers.allElementsBoundByIndex
+        guard matches.count == 1, let stepper = matches.first else { throw ObservationError.ambiguous }
+        let incrementButtons = stepper.buttons.matching(identifier: "Increment").allElementsBoundByIndex
+        guard incrementButtons.filter(\.isHittable).count == 1 else { throw ObservationError.ambiguous }
         let labels = [stepper.label, stepper.value as? String] +
             stepper.staticTexts.allElementsBoundByIndex.filter(\.isHittable).map { Optional($0.label) }
         let values = Set(labels.compactMap { $0.flatMap { Int($0) } })
