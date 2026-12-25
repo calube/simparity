@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from simparity import habittracking_compare as pairing, overlay
+from simparity import collect, habittracking_compare as pairing, overlay
 
 
 class HabitTrackingComparisonTests(unittest.TestCase):
@@ -58,6 +58,58 @@ class HabitTrackingComparisonTests(unittest.TestCase):
     def test_apple_replay_rejects_an_incomplete_inventory(self):
         with self.assertRaisesRegex(ValueError, "Incomplete HabitTracking Apple trials"):
             pairing._apple([Path("trial-1"), Path("trial-3")])
+
+    def test_linux_requires_complete_compiler_evidence(self):
+        passing = {"save": "pass", "completion": "pass"}
+        with TemporaryDirectory() as directory:
+            source = Path(directory)
+            completed = "isim build: done: /tmp/sample/build/HabitTracking.app\n"
+            for scenario, log, error in (
+                ("missing", None, "compiler logs"),
+                ("truncated", "isim build: HabitTracking: application -> build/HabitTracking.app\n",
+                 "did not complete"),
+                ("compiler_error", completed, "missing Foundation declaration"),
+                ("completed", completed, None),
+            ):
+                with self.subTest(scenario=scenario):
+                    root = source / scenario
+                    samples = []
+                    for trial in pairing.TRIALS:
+                        folder = root / f"trial-{trial}"
+                        for journey, names in pairing.linux.LAUNCHES.items():
+                            (folder / journey).mkdir(parents=True)
+                            for name in names:
+                                (folder / journey / f"{name}.log").write_text(f"{trial} {name}\n")
+                        if log is not None:
+                            (folder / "compile").mkdir()
+                            (folder / "compile/typecheck.log").write_text(
+                                pairing.compiler.MISSING_DATA if scenario == "compiler_error" else ""
+                            )
+                            (folder / "compile/build.log").write_text(log)
+                        sample = {
+                            "trial": trial, "journeys": passing, "collection_seconds": 1.0,
+                            "sha256": {str(p.relative_to(folder)): overlay.sha(p)
+                                       for p in folder.rglob("*.log")},
+                        }
+                        collect.write(folder / "result.json", sample)
+                        samples.append(sample)
+                    collect.write(root / "result.json", {
+                        "schema_version": 1, "backend": "linux", "paired": False, "app": pairing.APP,
+                        "profile": {
+                            "device": "iphone15", "os_major": 18, "architecture": "x86_64",
+                            "overlay": {}, "header_sha256": pairing.compiler.CANDIDATE_HEADER,
+                            "patch_sha256": overlay.sha(pairing.compiler.PATCH),
+                        },
+                        "samples": samples,
+                    })
+                    with (patch.object(collect, "load", return_value=({}, {"overlay": {}})),
+                          patch.object(pairing, "_launch_identity", side_effect=str),
+                          patch.object(pairing.linux, "replay", return_value=passing)):
+                        if error is None:
+                            self.assertEqual(pairing._linux(root, Path("sp002"))[0], [passing] * 3)
+                        else:
+                            with self.assertRaisesRegex(ValueError, error):
+                                pairing._linux(root, Path("sp002"))
 
     def test_rehashed_launch_keeps_its_process_identity(self):
         started = ("2026-12-24 23:56:36.438 HabitTracking[148:68b400] isim: "

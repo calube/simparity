@@ -50,6 +50,20 @@ def _launch_identity(log: Path) -> tuple[str, str]:
     return started, pid
 
 
+def _verify_linux_compile(folder: Path) -> None:
+    typecheck_log = folder / "compile/typecheck.log"
+    build_log = folder / "compile/build.log"
+    collect.require(typecheck_log.is_file() and build_log.is_file(),
+                    "Missing HabitTracking compiler logs")
+    typecheck = typecheck_log.read_text(errors="replace")
+    build = build_log.read_text(errors="replace")
+    collect.require(compiler.MISSING_DATA not in typecheck and compiler.MISSING_DATA not in build,
+                    "HabitTracking compiler still reports the missing Foundation declaration")
+    completed = re.findall(r"^isim build: done: /[^\n]+/build/HabitTracking\.app$",
+                           build, re.MULTILINE)
+    collect.require(len(completed) == 1, "HabitTracking Linux build did not complete")
+
+
 def _linux(directory: Path, sp002: Path) -> tuple[list, list]:
     root = collect.read(directory / "result.json")
     collect.require(root["schema_version"] == 1 and root["backend"] == "linux"
@@ -70,6 +84,7 @@ def _linux(directory: Path, sp002: Path) -> tuple[list, list]:
                         "Unexpected HabitTracking Linux trial identity")
         hashes = sample["sha256"]
         _verify_files(folder, hashes)
+        _verify_linux_compile(folder)
         for journey, logs in linux.LAUNCHES.items():
             for name in logs:
                 log = f"{journey}/{name}.log"
