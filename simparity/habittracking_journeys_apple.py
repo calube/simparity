@@ -181,6 +181,7 @@ def run(checkout: Path, output: Path, trial: int) -> dict:
                     "xcodebuild", "build", "-project", checkout / "HabitTracking.xcodeproj",
                     "-scheme", "HabitTracking", "-configuration", "Debug", "-sdk", "iphonesimulator",
                     "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", derived,
+                    f"MODULE_CACHE_DIR={work / 'ModuleCache.noindex'}",
                     "CODE_SIGNING_ALLOWED=NO", f"ARCHS={external_apple.REFERENCE_ARCHITECTURE}",
                 ], journey_output / "build.log", build_budget)
             finally:

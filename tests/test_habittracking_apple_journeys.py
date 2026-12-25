@@ -34,6 +34,7 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
         deletes = []
         setup = []
         build_timeouts = []
+        derived_dirs = []
 
         def invoke(args, **unused):
             if args[:2] == ["xcodebuild", "-version"]:
@@ -77,6 +78,8 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
                 setup.append("build")
                 build_timeouts.append(timeout)
                 derived = args[args.index("-derivedDataPath") + 1]
+                derived_dirs.append(derived)
+                self.assertIn(f"MODULE_CACHE_DIR={derived.parent / 'ModuleCache.noindex'}", args)
                 app = derived / "Build/Products/Debug-iphonesimulator/HabitTracking.app"
                 app.mkdir(parents=True)
                 (app / "HabitTracking").touch()
@@ -113,6 +116,8 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
         self.assertEqual(deletes, installs)
         self.assertEqual(setup, ["create", "boot", "build", "install"] * 2)
         self.assertEqual(build_timeouts, [600, 550])
+        self.assertNotEqual(derived_dirs[0], derived_dirs[1])
+        self.assertEqual(derived_dirs[0].parent, derived_dirs[1].parent)
 
     def test_terminal_migration_failure_stops_before_install(self):
         commands = []
