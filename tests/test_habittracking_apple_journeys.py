@@ -32,6 +32,8 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
         devices = iter((UDID, OTHER))
         installs = []
         deletes = []
+        setup = []
+        build_timeouts = []
 
         def invoke(args, **unused):
             if args[:2] == ["xcodebuild", "-version"]:
@@ -39,9 +41,8 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
             if args[:3] == ["xcrun", "simctl", "list"]:
                 return SimpleNamespace(stdout="{}")
             if args[:3] == ["xcrun", "simctl", "create"]:
+                setup.append("create")
                 return SimpleNamespace(stdout=next(devices))
-            if args[:3] == ["xcrun", "simctl", "install"]:
-                installs.append(args[3])
             if args[:3] == ["xcrun", "simctl", "delete"]:
                 deletes.append(args[3])
             if args[:4] == ["xcrun", "xcresulttool", "get", "test-results"]:
@@ -66,7 +67,15 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
 
         def log(args, file, timeout):
             file.touch()
+            if args[:3] == ["xcrun", "simctl", "bootstatus"]:
+                setup.append("boot")
+            if args[:3] == ["xcrun", "simctl", "install"]:
+                setup.append("install")
+                installs.append(args[3])
+                self.assertEqual(timeout, 120)
             if args[:2] == ["xcodebuild", "build"]:
+                setup.append("build")
+                build_timeouts.append(timeout)
                 derived = args[args.index("-derivedDataPath") + 1]
                 app = derived / "Build/Products/Debug-iphonesimulator/HabitTracking.app"
                 app.mkdir(parents=True)
@@ -86,6 +95,7 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
 
         runtime = dict(RUNTIME, identifier="iOS-18-6")
         with (TemporaryDirectory() as tmp,
+              patch.object(reference.time, "monotonic", side_effect=(0, 1, 51, 100, 150, 151)),
               patch.object(reference.platform, "machine", return_value="x86_64"),
               patch.object(reference.apple, "_destination", return_value=(runtime, "model")),
               patch.object(reference.apple, "_invoke", side_effect=invoke),
@@ -101,6 +111,68 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
                 self.assertEqual(arm["result"], "pass")
         self.assertEqual(installs, [UDID, OTHER])
         self.assertEqual(deletes, installs)
+        self.assertEqual(setup, ["create", "boot", "build", "install"] * 2)
+        self.assertEqual(build_timeouts, [600, 550])
+
+    def test_terminal_migration_failure_stops_before_install(self):
+        commands = []
+
+        def invoke(args, **kwargs):
+            commands.append(args)
+            if args[:3] == ["xcrun", "simctl", "create"]:
+                return SimpleNamespace(stdout=UDID)
+
+        def log(args, path, timeout):
+            commands.append(args)
+            self.assertEqual(args[:3], ["xcrun", "simctl", "bootstatus"])
+            self.assertEqual(timeout, 420)
+            path.write_text("Status=3, isTerminal=YES, Elapsed=05:55.\n\tData Migration Failed\n")
+            return 0
+
+        with (TemporaryDirectory() as tmp,
+              patch.object(reference.apple, "_invoke", side_effect=invoke),
+              patch.object(reference.external_apple, "_log", side_effect=log)):
+            folder = Path(tmp) / "completion"
+            with self.assertRaisesRegex(RuntimeError, "HabitTracking simulator data migration failed"):
+                reference._journey(Path(tmp), lambda _: Path("HabitTracking.app"), folder, "completion",
+                                   dict(RUNTIME, identifier="iOS-18-6"), "model")
+            self.assertIn("Data Migration Failed", (folder / "boot.log").read_text())
+            self.assertFalse((folder / "install.log").exists())
+        self.assertEqual([call[2] for call in commands], ["create", "bootstatus", "shutdown", "delete"])
+
+    def test_install_timeout_records_registration_before_cleanup_without_scoring(self):
+        commands = []
+
+        def invoke(args, **kwargs):
+            commands.append(args)
+            if args[:3] == ["xcrun", "simctl", "create"]:
+                return SimpleNamespace(stdout=UDID)
+            if args[:3] == ["xcrun", "simctl", "get_app_container"]:
+                self.assertEqual(args[3:], [UDID, reference.BUNDLE_ID, "app"])
+                self.assertEqual(kwargs["timeout"], 20)
+                return SimpleNamespace(returncode=0, stdout="/private/synthetic/HabitTracking.app")
+
+        def log(args, path, timeout):
+            commands.append(args)
+            path.write_text("diagnostic output\n")
+            if args[:3] == ["xcrun", "simctl", "install"]:
+                self.assertEqual(timeout, 120)
+                raise RuntimeError("simctl install timed out")
+            self.assertEqual(args[:3], ["xcrun", "simctl", "bootstatus"])
+            return 0
+
+        with (TemporaryDirectory() as tmp,
+              patch.object(reference.apple, "_invoke", side_effect=invoke),
+              patch.object(reference.external_apple, "_log", side_effect=log)):
+            folder = Path(tmp) / "save"
+            with self.assertRaisesRegex(RuntimeError, "simctl install timed out"):
+                reference._journey(Path(tmp), lambda _: Path("HabitTracking.app"), folder, "save",
+                                   dict(RUNTIME, identifier="iOS-18-6"), "model")
+            self.assertTrue((folder / "install.log").is_file())
+            self.assertEqual(collect.read(folder / "install-registration.json"), {"lookup_exit": 0})
+            self.assertFalse((folder / "tests.json").exists())
+        self.assertEqual([call[2] for call in commands],
+                         ["create", "bootstatus", "install", "get_app_container", "shutdown", "delete"])
 
     def test_only_declared_assertion_counts_as_a_red(self):
         method = reference._result

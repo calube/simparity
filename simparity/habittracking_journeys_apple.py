@@ -1,5 +1,7 @@
 """Collect the two HabitTracking journeys on separate Apple simulators."""
 import argparse
+from collections.abc import Callable
+import math
 from contextlib import suppress
 import json
 from pathlib import Path
@@ -92,7 +94,8 @@ def _replay(directory: Path, journey: str, outcome: str, udid: str) -> None:
         raise RuntimeError("HabitTracking observation disagrees with the XCTest")
 
 
-def _journey(work: Path, app: Path, output: Path, journey: str, runtime: dict, model: str) -> dict:
+def _journey(work: Path, build_app: Callable[[Path], Path], output: Path, journey: str,
+              runtime: dict, model: str) -> dict:
     output.mkdir()
     simctl = ["xcrun", "simctl"]
     created = apple._invoke([*simctl, "create", f"HabitTracking-{uuid4().hex[:12]}",
@@ -100,9 +103,26 @@ def _journey(work: Path, app: Path, output: Path, journey: str, runtime: dict, m
     device = str(UUID(created.stdout.strip())).upper()
     bundle = output / "HabitTracking.xcresult"
     try:
-        if external_apple._log([*simctl, "bootstatus", device, "-b"], output / "boot.log", 420):
+        boot_log = output / "boot.log"
+        boot_exit = external_apple._log([*simctl, "bootstatus", device, "-b"], boot_log, 420)
+        if "Data Migration Failed" in boot_log.read_text(errors="replace"):
+            raise RuntimeError("HabitTracking simulator data migration failed, see boot.log")
+        if boot_exit:
             raise RuntimeError("HabitTracking simulator failed to boot")
-        apple._invoke([*simctl, "install", device, app], timeout=120)
+        app = build_app(output)
+        try:
+            if external_apple._log([*simctl, "install", device, app], output / "install.log", 120):
+                raise RuntimeError("HabitTracking simulator install failed, see install.log")
+        except RuntimeError:
+            # An app can register before the install RPC returns. Record that state
+            # without admitting the failed install or extending its deadline.
+            lookup_exit = None
+            with suppress(RuntimeError), tempfile.TemporaryFile(mode="w+") as capture:
+                lookup_exit = apple._invoke(
+                    [*simctl, "get_app_container", device, BUNDLE_ID, "app"], timeout=20, log=capture
+                ).returncode
+            collect.write(output / "install-registration.json", {"lookup_exit": lookup_exit})
+            raise
         code = external_apple._log([
             "xcodebuild", "test", "-project", work / "host/Countertop.xcodeproj",
             "-scheme", "Countertop", "-destination", f"platform=iOS Simulator,id={device}",
@@ -146,29 +166,44 @@ def run(checkout: Path, output: Path, trial: int) -> dict:
     errors = []
     with tempfile.TemporaryDirectory(prefix="simparity-habittracking-apple-") as scratch:
         work = Path(scratch)
-        derived = work / "app-derived"
-        if external_apple._log([
-            "xcodebuild", "build", "-project", checkout / "HabitTracking.xcodeproj",
-            "-scheme", "HabitTracking", "-configuration", "Debug", "-sdk", "iphonesimulator",
-            "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", derived,
-            "CODE_SIGNING_ALLOWED=NO", f"ARCHS={external_apple.REFERENCE_ARCHITECTURE}",
-        ], output / "build.log", 600):
-            raise RuntimeError("Unchanged HabitTracking did not build")
-        app = derived / "Build/Products/Debug-iphonesimulator/HabitTracking.app"
-        with (app / "Info.plist").open("rb") as handle:
-            info = plistlib.load(handle)
-        if (info.get("CFBundleIdentifier") != BUNDLE_ID
-                or info.get("CFBundleExecutable") != "HabitTracking"
-                or not (app / "HabitTracking").is_file()):
-            raise RuntimeError("Unexpected HabitTracking app bundle")
-        if external.verify_checkout(checkout, PIN) != source:
-            raise RuntimeError("HabitTracking source changed during the Xcode build")
+        # Match the separately proven ViewLifecycle order: boot, build, install.
+        # Both app builds share the original 600-second build budget for one trial.
+        build_budget = 600
+
+        def build_app(journey_output: Path) -> Path:
+            nonlocal build_budget
+            if build_budget <= 0:
+                raise RuntimeError("HabitTracking exhausted its app build budget")
+            derived = work / f"app-derived-{journey_output.name}"
+            start = time.monotonic()
+            try:
+                exit_code = external_apple._log([
+                    "xcodebuild", "build", "-project", checkout / "HabitTracking.xcodeproj",
+                    "-scheme", "HabitTracking", "-configuration", "Debug", "-sdk", "iphonesimulator",
+                    "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", derived,
+                    "CODE_SIGNING_ALLOWED=NO", f"ARCHS={external_apple.REFERENCE_ARCHITECTURE}",
+                ], journey_output / "build.log", build_budget)
+            finally:
+                build_budget -= math.ceil(time.monotonic() - start)
+            if exit_code:
+                raise RuntimeError("Unchanged HabitTracking did not build")
+            app = derived / "Build/Products/Debug-iphonesimulator/HabitTracking.app"
+            with (app / "Info.plist").open("rb") as handle:
+                info = plistlib.load(handle)
+            if (info.get("CFBundleIdentifier") != BUNDLE_ID
+                    or info.get("CFBundleExecutable") != "HabitTracking"
+                    or not (app / "HabitTracking").is_file()):
+                raise RuntimeError("Unexpected HabitTracking app bundle")
+            if external.verify_checkout(checkout, PIN) != source:
+                raise RuntimeError("HabitTracking source changed during the Xcode build")
+            return app
+
         host = work / "host"
         shutil.copytree(external_apple.ROOT / "Countertop", host)
         shutil.copyfile(FIXTURE, host / "CountertopUITests" / FIXTURE.name)
         for journey in METHODS:
             try:
-                outcomes[journey] = _journey(work, app, output / journey, journey, runtime, model)
+                outcomes[journey] = _journey(work, build_app, output / journey, journey, runtime, model)
             except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as exc:
                 errors.append(f"{journey}: {exc}")
     if errors:

@@ -7,6 +7,17 @@ from simparity import habittracking_compare as pairing, overlay
 
 
 class HabitTrackingComparisonTests(unittest.TestCase):
+    def test_workflow_downloads_each_journey_into_its_replay_directory(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/compatibility.yml").read_text()
+        comparison = workflow.split("\n  compare-habittracking:\n", 1)[1]
+        artifacts = ("habittracking-linux-journeys", *(
+            f"habittracking-apple-journeys-{trial}" for trial in pairing.TRIALS))
+        for name in artifacts:
+            with self.subTest(artifact=name):
+                self.assertIn(f"          name: {name}\n"
+                              f"          path: runs/external/{name}\n", comparison)
+
     def test_complete_red_keeps_two_pairs_and_reports_false_passes(self):
         green = {"save": "pass", "completion": "pass"}
         red = {"save": "pass", "completion": "fail"}

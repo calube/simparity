@@ -80,6 +80,12 @@ class ResultParsing(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "XCTest runner error: .*AX loaded notification"):
             apple.parse_results(data)
 
+    def test_real_xcode16_failed_app_termination_is_incomplete(self):
+        # Run 51773786925, attempt 1, diagnostic 1-original. PIDs are redacted.
+        path = Path(__file__).parent / "fixtures/xcode16-terminate.json"
+        with self.assertRaisesRegex(RuntimeError, "Non-assertion failure in XCResult: .*Failed to terminate"):
+            apple.parse_results(json.loads(path.read_text()))
+
     def test_failure_must_agree_with_its_enclosing_xcode_groups(self):
         for group in ("Test Plan", "Unit test bundle", "UI test bundle", "Test Suite"):
             for status, child in (
