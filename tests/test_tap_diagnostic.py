@@ -76,10 +76,16 @@ class TapDiagnostic(unittest.TestCase):
         suite = dict(collect.SUITE, version="2-exploratory")
         cases = {key: value.rsplit("/", 1)[-1] for key, value in diagnose_taps.SELECTORS.items()}
 
-        def record(project, dest, model, os_major, *, test_timeout, only_testing):
+        def record(project, dest, model, os_major, *, test_timeout, only_testing, capture_counter_trace):
             variant = dest.name.split("-", 1)[1]
             self.assertEqual((model, os_major, test_timeout), ("iPhone 15", 18, 1200))
             self.assertEqual(only_testing, tuple(diagnose_taps.SELECTORS.values()))
+            self.assertTrue(capture_counter_trace)
+            measured = collect.fixture(variant == "duplicate")
+            self.assertEqual((project / "CountertopUITests/CountertopUITests.swift").read_bytes(),
+                             measured["CountertopUITests/CountertopUITests.swift"])
+            self.assertIn(b"simparity.counter.increment",
+                          (project / "Countertop/SwiftUIProbes.swift").read_bytes())
             self.assertEqual((project / collect.MUTATION["file"]).read_bytes(),
                              collect.fixture(variant == "duplicate")[collect.MUTATION["file"]])
             results, messages = observations(variant)
@@ -87,6 +93,7 @@ class TapDiagnostic(unittest.TestCase):
             collect.write(dest / "apple.json", {"udid": str(uuid4()), "failure_messages": messages})
             collect.write(dest / "tests.json", {})
             (dest / "xcodebuild.log").write_text("simulated\n")
+            (dest / "counter-trace.log").write_text("simparity.counter.appear count=0\n")
             return results
 
         with TemporaryDirectory() as temp, patch.object(collect, "SUITE", suite), \
@@ -97,6 +104,9 @@ class TapDiagnostic(unittest.TestCase):
             self.assertEqual(len(result["samples"]), 6)
             self.assertTrue(result["complete"])
             self.assertFalse(result["paired"])
+            self.assertIn("counter-trace.log", result["samples"]["1-original"]["files"])
+            self.assertNotEqual(result["samples"]["1-original"]["instrumented_fixture"],
+                                result["contract"]["fixtures"]["original"])
             self.assertEqual(collect.read(out / "diagnostic.json"), result)
             with self.assertRaises(FileNotFoundError):
                 collect.load(out, "apple")
