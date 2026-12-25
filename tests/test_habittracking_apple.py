@@ -66,6 +66,8 @@ class HabitTrackingAppleTests(unittest.TestCase):
                         self.assertEqual(result, collect.read(output / "result.json"))
                         self.assertEqual((result["typecheck_exit"], result["build_exit"]),
                                          (typecheck_exit, build_exit))
+                        self.assertEqual(result["fixture_sha256"],
+                                         collect.digest(probe.FIXTURE.read_bytes()))
                         self.assertFalse(result["paired"])
                         self.assertEqual(result["journeys"], [])
                     self.assertEqual([cmd[:2] for cmd in commands[-2:]],
