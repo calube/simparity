@@ -108,7 +108,8 @@ def _invoke(args, *, timeout=60, log=None):
 
 
 def run(project: Path, output: Path, device: str, os_major: int,
-        *, test_timeout: int = 900, only_testing: tuple[str, ...] = ()) -> dict[str, str]:
+        *, test_timeout: int = 900, only_testing: tuple[str, ...] = (),
+        capture_counter_trace: bool = False) -> dict[str, str]:
     """Collect named test outcomes. Callers check the exact inventory against the manifest."""
     if not isinstance(test_timeout, int) or not 900 <= test_timeout <= 1800:
         raise RuntimeError("Apple test watchdog must be between 900 and 1800 seconds")
@@ -117,12 +118,13 @@ def run(project: Path, output: Path, device: str, os_major: int,
         output.mkdir(parents=True, exist_ok=True)
         if any(output.iterdir()):
             raise RuntimeError("Use a fresh Apple evidence directory")
-        return _run(project, output, device, os_major, test_timeout, only_testing)
+        return _run(project, output, device, os_major, test_timeout, only_testing,
+                    capture_counter_trace)
     except (OSError, KeyError, ValueError, TypeError, AttributeError, IndexError) as exc:
         raise RuntimeError(f"Invalid or unavailable Apple Simulator evidence: {exc}") from exc
 
 
-def _run(project, output, device, os_major, test_timeout, only_testing):
+def _run(project, output, device, os_major, test_timeout, only_testing, capture_counter_trace):
     version = _invoke(["xcodebuild", "-version"]).stdout.strip()
     match = re.fullmatch(r"Xcode (\S+)\s+Build version (\S+)", version)
     if not match or int(match[1].split(".")[0]) < 16:
@@ -200,6 +202,14 @@ def _run(project, output, device, os_major, test_timeout, only_testing):
         metadata["failure_messages"] = failures
         metadata["architecture"] = actual["architecture"]
         meta_path.write_text(json.dumps(metadata, indent=2) + "\n")
+        if capture_counter_trace:
+            with (output / "counter-trace.log").open("x") as log:
+                trace = _invoke([
+                    *simctl, "spawn", udid, "log", "show", "--style", "compact",
+                    "--predicate", 'subsystem == "org.simparity.tap-diagnostic"',
+                ], timeout=30, log=log)
+            if trace.returncode:
+                raise RuntimeError("Could not read the diagnostic simulator counter log")
         return results
     finally:
         # Deletion must succeed. A failed boot can leave the device already shut down.

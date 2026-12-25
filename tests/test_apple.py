@@ -145,6 +145,12 @@ class SimulatorRun(unittest.TestCase):
                 text = self.device_id
             elif args[2] == "bootstatus":
                 self.assertEqual(args[3:], [UDID, "-b"])
+            elif args[2] == "spawn":
+                self.assertEqual(args[3:], [
+                    UDID, "log", "show", "--style", "compact", "--predicate",
+                    'subsystem == "org.simparity.tap-diagnostic"',
+                ])
+                kwargs["stdout"].write("simparity.counter.appear count=0\n")
             else:
                 self.assertIn(args[2], ["shutdown", "delete"])
                 self.assertEqual(args[3:], [UDID])
@@ -200,6 +206,16 @@ class SimulatorRun(unittest.TestCase):
         self.code = 65
         self.data = report(case(status="Failed", messages=[MESSAGE]))
         self.assertEqual(self.execute(), {"testRetry": "fail"})
+        self.assertFalse((self.output / "counter-trace.log").exists())
+
+    def test_counter_trace_is_retained_before_deleting_a_red_simulator(self):
+        self.code = 65
+        self.data = report(case(status="Failed", messages=[MESSAGE]))
+        results = apple.run(self.project, self.output, "iPhone 15", 18, capture_counter_trace=True)
+        self.assertEqual(results, {"testRetry": "fail"})
+        self.assertEqual((self.output / "counter-trace.log").read_text(),
+                         "simparity.counter.appear count=0\n")
+        self.assertEqual([cmd[2] for cmd in self.calls[-3:]], ["spawn", "shutdown", "delete"])
 
     def test_exit_65_without_assertion_invalid(self):
         self.code = 65

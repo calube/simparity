@@ -343,3 +343,36 @@ jobs:
           path: runs/external/ViewLifecycle-apple
           if-no-files-found: warn
           retention-days: 14
+
+  habittracking-apple-build:
+    name: Build unchanged HabitTracking with the Apple simulator SDK
+    needs: [external-view-lifecycle-apple]
+    runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Type-check Foundation and build the pinned project
+        run: |
+          set -eu
+          revision=$(python3 -c 'from simparity.habittracking_apple import REVISION; print(REVISION)')
+          mkdir -p runs/external
+          git init -q runs/external/HabitTracking-source
+          git -C runs/external/HabitTracking-source fetch --depth=1 https://github.com/tahabozdemir/HabitTrackingSwiftUI.git "$revision"
+          git -C runs/external/HabitTracking-source checkout -q --detach FETCH_HEAD
+          python3 -m simparity.habittracking_apple \
+            --checkout runs/external/HabitTracking-source \
+            --out runs/external/HabitTracking-apple
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: habittracking-apple-build
+          path: runs/external/HabitTracking-apple
+          if-no-files-found: warn
+          retention-days: 14

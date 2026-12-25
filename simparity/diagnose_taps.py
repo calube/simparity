@@ -20,6 +20,30 @@ SELECTORS = {
     "text.unicodeLabel": "CountertopUITests/CountertopUITests/testUnicodeLabel",
 }
 TAP_PROBES = ("state.reinsert", "presentation.dismissal", "text.unicodeLabel")
+COUNTER_SOURCE = "Countertop/SwiftUIProbes.swift"
+
+
+def instrument_counter(source: bytes) -> bytes:
+    declaration = b"private struct LocalCounter: View {\n"
+    button = (b'            Button("Increment") { count += 1 }\n'
+              b'                .accessibilityIdentifier("increment")\n        }')
+    collect.require(source.count(declaration) == source.count(button) == 1
+                    and source.startswith(b"import Foundation\n"), "Counter instrumentation site changed")
+    logger = b'    private let trace = Logger(subsystem: "org.simparity.tap-diagnostic", category: "counter")\n'
+    traced = (
+        b'            Button("Increment") {\n'
+        b'                count += 1\n'
+        b'                trace.notice("simparity.counter.increment count=\\(count, privacy: .public)")\n'
+        b'            }\n'
+        b'            .accessibilityIdentifier("increment")\n'
+        b'        }\n'
+        b'        .onAppear {\n'
+        b'            trace.notice("simparity.counter.appear count=\\(count, privacy: .public)")\n'
+        b'        }'
+    )
+    return (source.replace(b"import Foundation\n", b"import Foundation\nimport OSLog\n", 1)
+            .replace(declaration, declaration + logger)
+            .replace(button, traced))
 
 
 def validate(results, messages, variant):
@@ -61,6 +85,8 @@ def run(out: Path, *, require_arm64: bool = False):
             files = collect.fixture(variant == "duplicate")
             collect.require(collect.fingerprint(files) == identity["fixtures"][variant],
                             "Diagnostic source changed mid-run")
+            files[COUNTER_SOURCE] = instrument_counter(files[COUNTER_SOURCE])
+            instrumented = collect.fingerprint(files)
             started = time.monotonic()
             with tempfile.TemporaryDirectory(prefix="simparity-tap-") as tmp:
                 project = Path(tmp) / "Countertop"
@@ -70,7 +96,7 @@ def run(out: Path, *, require_arm64: bool = False):
                     path.write_bytes(content)
                 results = apple.run(project, dest, collect.SUITE["device"], collect.SUITE["os_major"],
                                     test_timeout=collect.apple_test_timeout(),
-                                    only_testing=tuple(SELECTORS.values()))
+                                    only_testing=tuple(SELECTORS.values()), capture_counter_trace=True)
             meta = collect.read(dest / "apple.json")
             udid = uuid.UUID(meta["udid"])
             version = {k: v for k, v in meta.items() if k not in ("test_exit", "udid", "failure_messages")}
@@ -80,9 +106,13 @@ def run(out: Path, *, require_arm64: bool = False):
                             "Diagnostic simulator reused or profile changed")
             seen.add(udid)
             profile = version
+            trace = (dest / "counter-trace.log").read_bytes()
+            collect.require(b"simparity.counter.appear count=0" in trace,
+                            "Counter trace is missing its launch marker")
             report["samples"][dest.name] = {
                 "results": validate(results, meta["failure_messages"], variant),
-                "files": collect.raw_hashes(dest, "apple"),
+                "files": {**collect.raw_hashes(dest, "apple"), "counter-trace.log": collect.digest(trace)},
+                "instrumented_fixture": instrumented,
                 "seconds": round(time.monotonic() - started, 3),
             }
             collect.write(ledger, report)
