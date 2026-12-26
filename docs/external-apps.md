@@ -43,4 +43,4 @@ The journey comparison keeps a fixed inventory of two behaviors. Saving starts f
 
 The comparison replays three trials from each backend, verifies raw evidence hashes and reports stable pairs, failures, and elapsed times. Each Linux launch must have a unique process identity and a matching termination in the retained console log. The Linux runtime must match the scored SP-002 build, and Apple requires the iPhone 15 iOS 18.6 (22G86) Intel reference. The HabitTracking scorecard is published separately from v1 and cohort 2.
 
-Each Apple journey must retain its native XCResult alongside the portable test and attachment exports. Replay checks the bundle's plist, SQLite header and referenced root files. A missing or malformed bundle makes comparison incomplete.
+Each Apple journey must retain its native XCResult alongside the portable test and attachment exports. Replay checks the bundle's plist, SQLite header and referenced root files. A missing, malformed or reused bundle makes comparison incomplete.

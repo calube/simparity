@@ -36,7 +36,7 @@ def _verify_files(directory: Path, expected: dict, *, apple_bundle: bool = False
     collect.require(actual and actual == expected, "HabitTracking artifact bytes do not match")
 
 
-def _verify_xcresult(bundle: Path) -> None:
+def _verify_xcresult(bundle: Path) -> str:
     message = f"Incomplete HabitTracking XCResult: {bundle.parent.name}"
     try:
         with (bundle / "Info.plist").open("rb") as plist:
@@ -50,6 +50,7 @@ def _verify_xcresult(bundle: Path) -> None:
     for prefix in ("data.", "refs."):
         blob = bundle / "Data" / (prefix + root)
         collect.require(blob.is_file() and blob.stat().st_size > 0, message)
+    return root
 
 
 def _elapsed(record: dict) -> float:
@@ -126,6 +127,7 @@ def _apple(directories: list[Path]) -> tuple[list, list]:
                "architecture": external_apple.REFERENCE_ARCHITECTURE,
                "xcode_version": version, "xcode_build": build}
     outcomes, timings, devices = [], [], set()
+    native_roots = set()
     for trial, folder in zip(TRIALS, directories, strict=True):
         record = collect.read(folder / "result.json")
         collect.require(record["schema_version"] == 1 and record["paired"] is False
@@ -141,7 +143,9 @@ def _apple(directories: list[Path]) -> tuple[list, list]:
             collect.require(device not in devices, "HabitTracking Apple simulator reused")
             devices.add(device)
             raw = folder / journey
-            _verify_xcresult(raw / "HabitTracking.xcresult")
+            root = _verify_xcresult(raw / "HabitTracking.xcresult")
+            collect.require(root not in native_roots, "HabitTracking native XCResult reused")
+            native_roots.add(root)
             result = apple._result(collect.read(raw / "tests.json"), journey,
                                    str(device).upper(), runtime, declared["exit"])
             apple._replay(raw / "attachments", journey, result, str(device).upper())
