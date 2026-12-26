@@ -3,9 +3,11 @@ import argparse
 from collections import Counter
 import math
 from pathlib import Path
+import plistlib
 import re
 import sys
 from uuid import UUID
+from xml.parsers.expat import ExpatError
 
 from . import collect, compare, external_apple, habittracking_journeys_apple as apple
 from . import habittracking_journeys_linux as linux, habittracking_linux as compiler, overlay
@@ -26,12 +28,28 @@ def _verify_files(directory: Path, expected: dict, *, apple_bundle: bool = False
     actual = {}
     for path in directory.rglob("*"):
         relative = path.relative_to(directory)
+        collect.require(not path.is_symlink(), f"Unexpected HabitTracking artifact symlink: {relative}")
         if relative == Path("result.json") or (apple_bundle and "HabitTracking.xcresult" in relative.parts):
             continue
-        collect.require(not path.is_symlink(), f"Unexpected HabitTracking artifact symlink: {relative}")
         if path.is_file():
             actual[relative.as_posix()] = overlay.sha(path)
     collect.require(actual and actual == expected, "HabitTracking artifact bytes do not match")
+
+
+def _verify_xcresult(bundle: Path) -> None:
+    message = f"Incomplete HabitTracking XCResult: {bundle.parent.name}"
+    try:
+        with (bundle / "Info.plist").open("rb") as plist:
+            root = plistlib.load(plist)["rootId"]["hash"]
+        with (bundle / "database.sqlite3").open("rb") as database:
+            header = database.read(16)
+    except (OSError, KeyError, TypeError, ValueError, ExpatError) as error:
+        raise ValueError(message) from error
+    collect.require(header == b"SQLite format 3\0", message)
+    collect.require(isinstance(root, str) and re.fullmatch(r"0~[A-Za-z0-9_-]+={0,2}", root), message)
+    for prefix in ("data.", "refs."):
+        blob = bundle / "Data" / (prefix + root)
+        collect.require(blob.is_file() and blob.stat().st_size > 0, message)
 
 
 def _elapsed(record: dict) -> float:
@@ -123,6 +141,7 @@ def _apple(directories: list[Path]) -> tuple[list, list]:
             collect.require(device not in devices, "HabitTracking Apple simulator reused")
             devices.add(device)
             raw = folder / journey
+            _verify_xcresult(raw / "HabitTracking.xcresult")
             result = apple._result(collect.read(raw / "tests.json"), journey,
                                    str(device).upper(), runtime, declared["exit"])
             apple._replay(raw / "attachments", journey, result, str(device).upper())
