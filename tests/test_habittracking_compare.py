@@ -1,7 +1,10 @@
 from pathlib import Path
+import plistlib
+import shutil
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from uuid import UUID
 
 from simparity import collect, habittracking_compare as pairing, overlay
 
@@ -58,6 +61,68 @@ class HabitTrackingComparisonTests(unittest.TestCase):
     def test_apple_replay_rejects_an_incomplete_inventory(self):
         with self.assertRaisesRegex(ValueError, "Incomplete HabitTracking Apple trials"):
             pairing._apple([Path("trial-1"), Path("trial-3")])
+
+    def test_apple_replay_requires_the_native_bundles_alongside_portable_exports(self):
+        with TemporaryDirectory() as directory:
+            folders = [Path(directory) / f"trial-{i}" for i in pairing.TRIALS]
+            for trial, folder in zip(pairing.TRIALS, folders, strict=True):
+                journeys = {}
+                hashes = {}
+                for index, journey in enumerate(pairing.JOURNEYS):
+                    journeys[journey] = {"result": "pass", "exit": 0,
+                                         "device": str(UUID(int=2 * trial + index))}
+                    bundle = folder / journey / "HabitTracking.xcresult"
+                    data = bundle / "Data"
+                    data.mkdir(parents=True)
+                    root_id = f"0~{str(2 * trial + index) * 86}=="
+                    (bundle / "Info.plist").write_bytes(plistlib.dumps({"rootId": {"hash": root_id}}))
+                    (bundle / "database.sqlite3").write_bytes(b"SQLite format 3\0")
+                    (data / f"data.{root_id}").write_bytes(b"root object")
+                    (data / f"refs.{root_id}").write_bytes(b"root references")
+                    export = bundle.parent / "tests.json"
+                    collect.write(export, {})
+                    hashes[export.relative_to(folder).as_posix()] = overlay.sha(export)
+                collect.write(folder / "result.json", {
+                    "schema_version": 1, "backend": "apple", "paired": False, "app": pairing.APP,
+                    "trial": trial, "collection_seconds": 1.0, "journeys": journeys, "sha256": hashes,
+                    "fixture_sha256": overlay.sha(pairing.apple.FIXTURE),
+                    "profile": {"device": "iPhone 15", "os": "18.6", "build": "22G86",
+                                "architecture": "x86_64", "xcode_version": "16.4", "xcode_build": "16F6"},
+                })
+            with (patch.object(pairing.apple, "_result", return_value="pass"),
+                  patch.object(pairing.apple, "_replay")):
+                outcomes, _ = pairing._apple(folders)
+                self.assertEqual(outcomes, [{"save": "pass", "completion": "pass"}] * 3)
+                bundle = folders[0] / "completion" / "HabitTracking.xcresult"
+                refs, = (bundle / "Data").glob("refs.*")
+                for missing in (bundle, bundle / "Data", bundle / "database.sqlite3", refs):
+                    with self.subTest(missing=missing.name):
+                        moved = Path(directory) / "unavailable"
+                        missing.rename(moved)
+                        try:
+                            with self.assertRaisesRegex(ValueError, "Incomplete HabitTracking XCResult"):
+                                pairing._apple(folders)
+                        finally:
+                            moved.rename(missing)
+                for name, content in (
+                    ("Info.plist", b'<?xml version="1.0"?><plist><dict>'),
+                    ("Info.plist", plistlib.dumps({"rootId": {"hash": "../unrelated"}})),
+                    ("database.sqlite3", b"invalid header"),
+                ):
+                    with self.subTest(corrupt=name, payload=content):
+                        changed = bundle / name
+                        original = changed.read_bytes()
+                        changed.write_bytes(content)
+                        try:
+                            with self.assertRaisesRegex(ValueError, "Incomplete HabitTracking XCResult"):
+                                pairing._apple(folders)
+                        finally:
+                            changed.write_bytes(original)
+                original = Path(directory) / "original"
+                bundle.rename(original)
+                shutil.copytree(folders[0] / "save" / bundle.name, bundle)
+                with self.assertRaisesRegex(ValueError, "HabitTracking native XCResult reused"):
+                    pairing._apple(folders)
 
     def test_linux_requires_complete_compiler_evidence(self):
         passing = {"save": "pass", "completion": "pass"}
