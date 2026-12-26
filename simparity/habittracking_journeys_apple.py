@@ -94,8 +94,8 @@ def _replay(directory: Path, journey: str, outcome: str, udid: str) -> None:
         raise RuntimeError("HabitTracking observation disagrees with the XCTest")
 
 
-def _journey(work: Path, build_app: Callable[[Path], Path], output: Path, journey: str,
-              runtime: dict, model: str) -> dict:
+def _journey(build_app: Callable[[Path], Path], run_test: Callable[[Path, str, str, Path], int],
+             output: Path, journey: str, runtime: dict, model: str) -> dict:
     output.mkdir()
     simctl = ["xcrun", "simctl"]
     created = apple._invoke([*simctl, "create", f"HabitTracking-{uuid4().hex[:12]}",
@@ -123,13 +123,7 @@ def _journey(work: Path, build_app: Callable[[Path], Path], output: Path, journe
                 ).returncode
             collect.write(output / "install-registration.json", {"lookup_exit": lookup_exit})
             raise
-        code = external_apple._log([
-            "xcodebuild", "test", "-project", work / "host/Countertop.xcodeproj",
-            "-scheme", "Countertop", "-destination", f"platform=iOS Simulator,id={device}",
-            "-parallel-testing-enabled", "NO", "-derivedDataPath", work / "test-derived",
-            f"MODULE_CACHE_DIR={work / 'ModuleCache.noindex'}",
-            f"-only-testing:CountertopUITests/{CLASS}/{METHODS[journey]}", "-resultBundlePath", bundle,
-        ], output / "xcodebuild.log", 900)
+        code = run_test(output, journey, device, bundle)
         if code not in (0, 65) or not (bundle / "Info.plist").is_file():
             raise RuntimeError(f"No usable HabitTracking XCResult (xcodebuild exit {code})")
         raw = apple._invoke(["xcrun", "xcresulttool", "get", "test-results", "tests",
@@ -167,45 +161,79 @@ def run(checkout: Path, output: Path, trial: int) -> dict:
     errors = []
     with tempfile.TemporaryDirectory(prefix="simparity-habittracking-apple-") as scratch:
         work = Path(scratch)
-        # Match the separately proven ViewLifecycle order: boot, build, install.
-        # Both app builds share the original 600-second build budget for one trial.
-        build_budget = 600
+        # Build the unchanged app once per trial, as on Linux. Both devices
+        # install the trial's own product into fresh application containers.
+        app_attempted = False
+        app: Path | None = None
 
         def build_app(journey_output: Path) -> Path:
-            nonlocal build_budget
-            if build_budget <= 0:
-                raise RuntimeError("HabitTracking exhausted its app build budget")
-            derived = work / f"app-derived-{journey_output.name}"
-            start = time.monotonic()
-            try:
-                exit_code = external_apple._log([
-                    "xcodebuild", "build", "-project", checkout / "HabitTracking.xcodeproj",
-                    "-scheme", "HabitTracking", "-configuration", "Debug", "-sdk", "iphonesimulator",
-                    "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", derived,
-                    f"MODULE_CACHE_DIR={work / 'ModuleCache.noindex'}",
-                    "CODE_SIGNING_ALLOWED=NO", f"ARCHS={external_apple.REFERENCE_ARCHITECTURE}",
-                ], journey_output / "build.log", build_budget)
-            finally:
-                build_budget -= math.ceil(time.monotonic() - start)
+            nonlocal app_attempted, app
+            if app is not None:
+                return app
+            if app_attempted:
+                raise RuntimeError("Unchanged HabitTracking did not build")
+            app_attempted = True
+            derived = work / "app-derived"
+            exit_code = external_apple._log([
+                "xcodebuild", "build", "-project", checkout / "HabitTracking.xcodeproj",
+                "-scheme", "HabitTracking", "-configuration", "Debug", "-sdk", "iphonesimulator",
+                "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", derived,
+                f"MODULE_CACHE_DIR={work / 'ModuleCache.noindex'}",
+                "CODE_SIGNING_ALLOWED=NO", f"ARCHS={external_apple.REFERENCE_ARCHITECTURE}",
+            ], journey_output / "build.log", 600)
             if exit_code:
                 raise RuntimeError("Unchanged HabitTracking did not build")
-            app = derived / "Build/Products/Debug-iphonesimulator/HabitTracking.app"
-            with (app / "Info.plist").open("rb") as handle:
+            product = derived / "Build/Products/Debug-iphonesimulator/HabitTracking.app"
+            with (product / "Info.plist").open("rb") as handle:
                 info = plistlib.load(handle)
             if (info.get("CFBundleIdentifier") != BUNDLE_ID
                     or info.get("CFBundleExecutable") != "HabitTracking"
-                    or not (app / "HabitTracking").is_file()):
+                    or not (product / "HabitTracking").is_file()):
                 raise RuntimeError("Unexpected HabitTracking app bundle")
             if external.verify_checkout(checkout, PIN) != source:
                 raise RuntimeError("HabitTracking source changed during the Xcode build")
-            return app
+            app = product
+            return product
+
+        # Build the test host once per trial. Charge that build to the first
+        # journey's existing XCTest watchdog and keep the second launch independent.
+        host_attempted = False
+        host_ready = False
+
+        def run_test(evidence: Path, journey: str, device: str, bundle: Path) -> int:
+            nonlocal host_attempted, host_ready
+            args = [
+                "-project", work / "host/Countertop.xcodeproj", "-scheme", "Countertop",
+                "-destination", f"platform=iOS Simulator,id={device}",
+                "-parallel-testing-enabled", "NO", "-derivedDataPath", work / "test-derived",
+                f"MODULE_CACHE_DIR={work / 'ModuleCache.noindex'}",
+            ]
+            remaining = 900
+            if not host_ready:
+                if host_attempted:
+                    raise RuntimeError("HabitTracking test host did not build")
+                host_attempted = True
+                started_build = time.monotonic()
+                code = external_apple._log(
+                    ["xcodebuild", "build-for-testing", *args], evidence / "test-build.log", remaining
+                )
+                remaining -= math.ceil(time.monotonic() - started_build)
+                if code:
+                    raise RuntimeError("HabitTracking test host did not build")
+                if remaining <= 0:
+                    raise RuntimeError("HabitTracking test host exhausted its XCTest budget")
+                host_ready = True
+            return external_apple._log([
+                "xcodebuild", "test-without-building", *args,
+                f"-only-testing:CountertopUITests/{CLASS}/{METHODS[journey]}", "-resultBundlePath", bundle,
+            ], evidence / "xcodebuild.log", remaining)
 
         host = work / "host"
         shutil.copytree(external_apple.ROOT / "Countertop", host)
         shutil.copyfile(FIXTURE, host / "CountertopUITests" / FIXTURE.name)
         for journey in METHODS:
             try:
-                outcomes[journey] = _journey(work, build_app, output / journey, journey, runtime, model)
+                outcomes[journey] = _journey(build_app, run_test, output / journey, journey, runtime, model)
             except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as exc:
                 errors.append(f"{journey}: {exc}")
     if errors:
