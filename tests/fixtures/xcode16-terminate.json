@@ -1,0 +1,82 @@
+{
+  "testNodes": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "name": "testDifferentOrdersAreNotCollapsed()",
+                  "nodeIdentifier": "CountertopTests/testDifferentOrdersAreNotCollapsed()",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                },
+                {
+                  "name": "testLostResponseAndRetry()",
+                  "nodeIdentifier": "CountertopTests/testLostResponseAndRetry()",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                }
+              ],
+              "name": "CountertopTests",
+              "nodeType": "Test Suite",
+              "result": "Passed"
+            }
+          ],
+          "name": "CountertopTests",
+          "nodeType": "Unit test bundle",
+          "result": "Passed"
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "name": "testConditionalStateResets()",
+                  "nodeIdentifier": "CountertopUITests/testConditionalStateResets()",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                },
+                {
+                  "name": "testRetryKeepsOneOrder()",
+                  "nodeIdentifier": "CountertopUITests/testRetryKeepsOneOrder()",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                },
+                {
+                  "children": [
+                    {
+                      "name": "CountertopUITests.swift:79: Failed to terminate io.example.Countertop:<pid>: Failed to terminate io.example.Countertop:<pid>",
+                      "nodeType": "Failure Message",
+                      "result": "Failed"
+                    }
+                  ],
+                  "name": "testSheetDismissal()",
+                  "nodeIdentifier": "CountertopUITests/testSheetDismissal()",
+                  "nodeType": "Test Case",
+                  "result": "Failed"
+                },
+                {
+                  "name": "testUnicodeLabel()",
+                  "nodeIdentifier": "CountertopUITests/testUnicodeLabel()",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                }
+              ],
+              "name": "CountertopUITests",
+              "nodeType": "Test Suite",
+              "result": "Failed"
+            }
+          ],
+          "name": "CountertopUITests",
+          "nodeType": "UI test bundle",
+          "result": "Failed"
+        }
+      ],
+      "name": "Countertop",
+      "nodeType": "Test Plan",
+      "result": "Failed"
+    }
+  ]
+}

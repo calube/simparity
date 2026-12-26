@@ -31,6 +31,17 @@ def sample():
 
 
 class ViewLifecycleReferenceTests(unittest.TestCase):
+    def test_missing_switch_after_navigation_is_incomplete_evidence(self):
+        report = sample()
+        container = report["testNodes"][0]
+        container["result"] = "Failed"
+        elapsed = container["children"][1]
+        elapsed["result"] = "Failed"
+        elapsed["children"] = [{"nodeType": "Failure Message", "name":
+                                'ViewLifecycleUITests.swift:62: failed: caught error: "switchUnavailable"'}]
+        with self.assertRaisesRegex(RuntimeError, "Non-assertion failure.*switchUnavailable"):
+            external_apple.validate_xcresult(report, 65, UDID, RUNTIME, expected_architecture="x86_64")
+
     def test_replays_observations_and_rejects_misattributed_or_false_pass_evidence(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -147,10 +158,14 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
 
     def test_conditional_probe_taps_the_trailing_switch_control(self):
         probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]
-        self.assertRegex(
-            probe, r"toggle\.coordinate\(withNormalizedOffset: CGVector\(dx: 0\.9, dy: 0\.5\)\)\.tap\(\)"
-        )
+        self.assertIn("let switchFrame = toggle.frame", probe)
+        self.assertIn("appFrame.contains(switchFrame)", probe)
+        self.assertIn("switchFrame.maxX - min(24, switchFrame.width / 2)", probe)
+        self.assertIn("app.coordinate(withNormalizedOffset: offset).tap()", probe)
+        self.assertEqual(probe.count(".tap()"), 1)
         self.assertNotIn("toggle.tap()", probe)
+        self.assertEqual(probe.count("Thread.sleep(forTimeInterval: 0.5)"), 2)
+        self.assertIn('XCTAssertEqual(after, ConditionalState(switchOn: false, branch: "off"))', probe)
 
     def test_navigation_taps_the_unique_if_else_button_with_fixed_deadlines(self):
         helper = external_apple.PROBE.read_text().split("private func openIfElse()", 1)[1].split(
@@ -160,7 +175,9 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         self.assertIn("entry.firstMatch.waitForExistence(timeout: 3), entry.count == 1", helper)
         self.assertIn("switches.firstMatch.waitForExistence(timeout: 3), switches.count == 1", helper)
         self.assertEqual(helper.count(".tap()"), 1)
-        self.assertIn("entry.firstMatch.tap()", helper)
+        self.assertIn("appFrame.contains(rowFrame)", helper)
+        self.assertIn("app.coordinate(withNormalizedOffset: CGVector(", helper)
+        self.assertNotIn("entry.firstMatch.tap()", helper)
 
     def test_workflow_retains_reference_after_the_fixed_gates(self):
         workflow = (external_apple.ROOT / ".github/workflows/compatibility.yml").read_text()

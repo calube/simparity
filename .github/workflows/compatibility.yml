@@ -173,6 +173,21 @@ jobs:
           path: runs/external/HabitTracking-linux-build
           if-no-files-found: warn
           retention-days: 14
+      - name: Collect the two HabitTracking journeys on Linux
+        if: matrix.backend == 'linux'
+        run: |
+          status=0
+          python3 -m simparity.habittracking_journeys_linux \
+            --checkout runs/external/HabitTracking-source --runtime runs/sp002-tools \
+            --out runs/external/HabitTracking-linux-journeys || status=$?
+          test "$status" -le 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.backend == 'linux'
+        with:
+          name: habittracking-linux-journeys
+          path: runs/external/HabitTracking-linux-journeys
+          if-no-files-found: warn
+          retention-days: 14
 
   apple-tap-diagnostic:
     name: Isolate Apple tap and runner startup failures
@@ -394,5 +409,97 @@ jobs:
         with:
           name: habittracking-apple-build
           path: runs/external/HabitTracking-apple
+          if-no-files-found: warn
+          retention-days: 14
+
+  habittracking-apple-journeys:
+    name: Collect Apple HabitTracking trial ${{ matrix.trial }}
+    needs: [habittracking-apple-build]
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3]
+    runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Collect save and completion on separate simulators
+        env:
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          set -eu
+          revision=$(python3 -c 'from simparity.habittracking_apple import REVISION; print(REVISION)')
+          mkdir -p runs/external
+          git init -q runs/external/HabitTracking-source
+          git -C runs/external/HabitTracking-source fetch --depth=1 https://github.com/tahabozdemir/HabitTrackingSwiftUI.git "$revision"
+          git -C runs/external/HabitTracking-source checkout -q --detach FETCH_HEAD
+          status=0
+          python3 -m simparity.habittracking_journeys_apple --trial "$TRIAL" \
+            --checkout runs/external/HabitTracking-source \
+            --out runs/external/HabitTracking-apple-journeys || status=$?
+          test "$status" -le 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: habittracking-apple-journeys-${{ matrix.trial }}
+          path: runs/external/HabitTracking-apple-journeys
+          if-no-files-found: warn
+          retention-days: 14
+
+  compare-habittracking:
+    name: Compare the fixed HabitTracking journeys
+    needs: [collect, habittracking-apple-journeys]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: habittracking-linux-journeys
+          path: runs/external/habittracking-linux-journeys
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: habittracking-apple-journeys-1
+          path: runs/external/habittracking-apple-journeys-1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: habittracking-apple-journeys-2
+          path: runs/external/habittracking-apple-journeys-2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: habittracking-apple-journeys-3
+          path: runs/external/habittracking-apple-journeys-3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sp002
+          path: runs/sp002
+      - name: Replay HabitTracking evidence
+        run: |
+          python3 -m simparity.habittracking_compare --linux runs/external/habittracking-linux-journeys \
+            --sp002 runs/sp002 --apple runs/external/habittracking-apple-journeys-{1,2,3} \
+            --out runs/external/habittracking-scorecard
+      - name: Publish HabitTracking comparison
+        if: always()
+        run: |
+          if test -f runs/external/habittracking-scorecard/summary.md; then
+            cat runs/external/habittracking-scorecard/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Incomplete or invalid HabitTracking journey evidence.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: habittracking-scorecard
+          path: runs/external/habittracking-scorecard
           if-no-files-found: warn
           retention-days: 14
