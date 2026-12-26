@@ -9,8 +9,21 @@ final class ViewLifecycleUITests: XCTestCase {
         let (app, toggle) = try openIfElse()
         Thread.sleep(forTimeInterval: 0.5)
         let before = try conditionalState(app, toggle)
-        // XCTest's switch frame spans the labeled row. The actuator is at its trailing end.
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        // The labeled row can be wider than the native switch. Resolve the visible
+        // actuator once, then tap in application coordinates as for the navigation row.
+        let switchFrame = toggle.frame
+        let appFrame = app.frame
+        guard !switchFrame.isEmpty, !appFrame.isEmpty, appFrame.contains(switchFrame) else {
+            throw ObservationError.switchUnavailable
+        }
+        let actuatorX = switchFrame.maxX - min(24, switchFrame.width / 2)
+        let offset = CGVector(dx: (actuatorX - appFrame.minX) / appFrame.width,
+                              dy: (switchFrame.midY - appFrame.minY) / appFrame.height)
+        let target = XCTAttachment(string: "Switch frame: \(switchFrame), tap offset: \(offset)")
+        target.name = "diagnostic-view-lifecycle-switch-target"
+        target.lifetime = .keepAlways
+        add(target)
+        app.coordinate(withNormalizedOffset: offset).tap()
         Thread.sleep(forTimeInterval: 0.5)
         let after = try conditionalState(app, toggle)
         try retain([before, after], named: "conditional-content")

@@ -158,10 +158,14 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
 
     def test_conditional_probe_taps_the_trailing_switch_control(self):
         probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]
-        self.assertRegex(
-            probe, r"toggle\.coordinate\(withNormalizedOffset: CGVector\(dx: 0\.9, dy: 0\.5\)\)\.tap\(\)"
-        )
+        self.assertIn("let switchFrame = toggle.frame", probe)
+        self.assertIn("appFrame.contains(switchFrame)", probe)
+        self.assertIn("switchFrame.maxX - min(24, switchFrame.width / 2)", probe)
+        self.assertIn("app.coordinate(withNormalizedOffset: offset).tap()", probe)
+        self.assertEqual(probe.count(".tap()"), 1)
         self.assertNotIn("toggle.tap()", probe)
+        self.assertEqual(probe.count("Thread.sleep(forTimeInterval: 0.5)"), 2)
+        self.assertIn('XCTAssertEqual(after, ConditionalState(switchOn: false, branch: "off"))', probe)
 
     def test_navigation_taps_the_unique_if_else_button_with_fixed_deadlines(self):
         helper = external_apple.PROBE.read_text().split("private func openIfElse()", 1)[1].split(
