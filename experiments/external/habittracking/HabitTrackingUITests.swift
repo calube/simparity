@@ -84,7 +84,14 @@ final class HabitTrackingUITests: XCTestCase {
         try onlyVisible(toolbar.buttons).tap()
         let field = try onlyVisible(app.textFields.matching(identifier: "Habit"))
         field.tap()
-        field.typeText(title)
+        var remaining = title[...]
+        while !remaining.isEmpty {
+            let chunk = remaining.prefix(4)
+            field.typeText(String(chunk))
+            remaining = remaining.dropFirst(chunk.count)
+        }
+        let entered = field.value as? String
+        guard entered == title else { throw ObservationError.incompleteInput(expected: title, entered: entered) }
         try onlyVisible(app.buttons.matching(identifier: "Save")).tap()
         Thread.sleep(forTimeInterval: 1)
     }
@@ -141,5 +148,6 @@ final class HabitTrackingUITests: XCTestCase {
     private enum ObservationError: Error {
         case unavailable
         case ambiguous
+        case incompleteInput(expected: String, entered: String?)
     }
 }
