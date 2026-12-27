@@ -156,15 +156,15 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             self.assertEqual((result["build_seconds"], result["test_seconds"]), (5.0, 3.0))
             self.assertFalse(result["paired"])
 
-    def test_conditional_probe_taps_the_exposed_switch_track_once(self):
+    def test_conditional_probe_dispatches_one_50_millisecond_switch_touch(self):
         probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]
         self.assertIn("let switchFrame = toggle.frame", probe)
         self.assertIn("appFrame.contains(switchFrame)", probe)
         self.assertIn("switchFrame.maxX - switchFrame.height * 1.25", probe)
         self.assertIn("switchFrame.contains(actuator)", probe)
-        self.assertIn("app.coordinate(withNormalizedOffset: offset).tap()", probe)
-        self.assertEqual(probe.count(".tap()"), 1)
-        self.assertNotIn("toggle.tap()", probe)
+        self.assertIn("app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)", probe)
+        self.assertEqual(probe.count(".press("), 1)
+        self.assertNotIn(".tap()", probe)
         self.assertEqual(probe.count("Thread.sleep(forTimeInterval: 0.5)"), 2)
         self.assertIn('XCTAssertEqual(before, ConditionalState(switchOn: true, branch: "on"))', probe)
         self.assertIn('XCTAssertEqual(after, ConditionalState(switchOn: false, branch: "off"))', probe)

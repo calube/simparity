@@ -26,7 +26,8 @@ final class ViewLifecycleUITests: XCTestCase {
         target.name = "diagnostic-view-lifecycle-switch-target"
         target.lifetime = .keepAlways
         add(target)
-        app.coordinate(withNormalizedOffset: offset).tap()
+        // Use XCTest's press path with the same 50 ms down/up timing measured for a tap.
+        app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)
         Thread.sleep(forTimeInterval: 0.5)
         let after = try conditionalState(app, toggle)
         try retain([before, after], named: "conditional-content")
