@@ -1,6 +1,8 @@
+from contextlib import closing
 from pathlib import Path
 import plistlib
 import shutil
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -76,7 +78,20 @@ class HabitTrackingComparisonTests(unittest.TestCase):
                     data.mkdir(parents=True)
                     root_id = f"0~{str(2 * trial + index) * 86}=="
                     (bundle / "Info.plist").write_bytes(plistlib.dumps({"rootId": {"hash": root_id}}))
-                    (bundle / "database.sqlite3").write_bytes(b"SQLite format 3\0")
+                    with closing(sqlite3.connect(bundle / "database.sqlite3")) as db, db:
+                        db.executescript("""
+                            CREATE TABLE Devices (identifier TEXT, modelName TEXT,
+                                                  operatingSystemVersionWithBuildNumber TEXT);
+                            CREATE TABLE RunDestinations (device_fk INTEGER, architecture TEXT);
+                            CREATE TABLE TestCases (identifier TEXT);
+                            CREATE TABLE TestCaseRuns (testCase_fk INTEGER, result TEXT);
+                            INSERT INTO RunDestinations VALUES (1, 'x86_64');
+                            INSERT INTO TestCaseRuns VALUES (1, 'Success');
+                        """)
+                        db.execute("INSERT INTO Devices VALUES (?, 'iPhone 15', '18.6 (22G86)')",
+                                   (journeys[journey]["device"].upper(),))
+                        db.execute("INSERT INTO TestCases VALUES (?)",
+                                   (f"{pairing.apple.CLASS}/{pairing.apple.METHODS[journey]}()",))
                     (data / f"data.{root_id}").write_bytes(b"root object")
                     (data / f"refs.{root_id}").write_bytes(b"root references")
                     export = bundle.parent / "tests.json"
@@ -118,9 +133,24 @@ class HabitTrackingComparisonTests(unittest.TestCase):
                                 pairing._apple(folders)
                         finally:
                             changed.write_bytes(original)
-                original = Path(directory) / "original"
-                bundle.rename(original)
-                shutil.copytree(folders[0] / "save" / bundle.name, bundle)
+                database = bundle / "database.sqlite3"
+                for update, value in (
+                    ("UPDATE TestCaseRuns SET result = ?", "Failure"),
+                    ("UPDATE TestCases SET identifier = ?", "HabitTrackingUITests/testDifferentJourney()"),
+                    ("UPDATE Devices SET identifier = ?", str(UUID(int=9)).upper()),
+                ):
+                    with self.subTest(update=update):
+                        original_database = database.read_bytes()
+                        try:
+                            with closing(sqlite3.connect(database)) as db, db:
+                                db.execute(update, (value,))
+                            with self.assertRaisesRegex(ValueError, "HabitTracking native XCResult disagrees"):
+                                pairing._apple(folders)
+                        finally:
+                            database.write_bytes(original_database)
+                duplicate = folders[1] / "completion" / bundle.name
+                shutil.rmtree(duplicate)
+                shutil.copytree(bundle, duplicate)
                 with self.assertRaisesRegex(ValueError, "HabitTracking native XCResult reused"):
                     pairing._apple(folders)
 
