@@ -156,17 +156,17 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             self.assertEqual((result["build_seconds"], result["test_seconds"]), (5.0, 3.0))
             self.assertFalse(result["paired"])
 
-    def test_conditional_probe_centers_one_tap_on_the_on_state_thumb(self):
+    def test_conditional_probe_dispatches_one_50_millisecond_switch_touch(self):
         probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]
         self.assertIn("let switchFrame = toggle.frame", probe)
         self.assertIn("appFrame.contains(switchFrame)", probe)
-        # The failed native replay used (353, 343), near the inside edge of the
-        # on-state thumb. A 31-point tall row locates the center at (361.5, 343).
-        self.assertIn("switchFrame.maxX - min(switchFrame.height, switchFrame.width) / 2", probe)
-        self.assertIn("app.coordinate(withNormalizedOffset: offset).tap()", probe)
-        self.assertEqual(probe.count(".tap()"), 1)
-        self.assertNotIn("toggle.tap()", probe)
+        self.assertIn("switchFrame.maxX - switchFrame.height * 1.25", probe)
+        self.assertIn("switchFrame.contains(actuator)", probe)
+        self.assertIn("app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)", probe)
+        self.assertEqual(probe.count(".press("), 1)
+        self.assertNotIn(".tap()", probe)
         self.assertEqual(probe.count("Thread.sleep(forTimeInterval: 0.5)"), 2)
+        self.assertIn('XCTAssertEqual(before, ConditionalState(switchOn: true, branch: "on"))', probe)
         self.assertIn('XCTAssertEqual(after, ConditionalState(switchOn: false, branch: "off"))', probe)
 
     def test_navigation_taps_the_unique_if_else_button_with_fixed_deadlines(self):

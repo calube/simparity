@@ -209,9 +209,10 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
             method(sample("save"), "save", OTHER, RUNTIME, 0)
 
     def test_caught_observation_error_is_not_a_failed_product_assertion(self):
-        report = sample("completion", failure='HabitTrackingUITests.swift:111: failed: caught error: "ambiguous"')
-        with self.assertRaisesRegex(RuntimeError, "Non-assertion failure in XCResult"):
-            reference._result(report, "completion", UDID, RUNTIME, 65)
+        for error in ("ambiguous", 'incompleteInput(expected: "SimParity Habit", entered: Optional("SimPari"))'):
+            with self.subTest(error=error), self.assertRaisesRegex(RuntimeError, "Non-assertion failure in XCResult"):
+                report = sample("completion", failure=f'HabitTrackingUITests.swift:111: failed: caught error: "{error}"')
+                reference._result(report, "completion", UDID, RUNTIME, 65)
 
     def test_attachment_rejects_an_unanchored_or_conflicting_green(self):
         with TemporaryDirectory() as directory:

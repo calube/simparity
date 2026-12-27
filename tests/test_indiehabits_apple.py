@@ -70,9 +70,17 @@ class IndieHabitsAppleTests(unittest.TestCase):
                         }))
                     return SimpleNamespace(returncode=0)
 
+                def notification_scope(compiler, output, cache):
+                    self.assertEqual(compiler, ["xcrun", "--sdk", "iphonesimulator", "swiftc",
+                                                "-sdk", "/mock/iPhoneSimulator18.5.sdk"])
+                    self.assertEqual(cache.name, "notification-modules")
+                    output.mkdir()
+                    (output / "result.json").write_text("{}")
+
                 after = ("changed", 42) if mode == "dirty" else identity
                 with (patch.object(reference.apple, "_invoke", side_effect=invoke),
                       patch.object(reference.platform, "machine", return_value="x86_64"),
+                      patch.object(reference.notification_scope, "run", side_effect=notification_scope),
                       patch.object(reference.external, "verify_checkout", side_effect=[identity, after])):
                     if mode in ("built", "source-blocked"):
                         result = reference.run(checkout, output)
@@ -80,6 +88,7 @@ class IndieHabitsAppleTests(unittest.TestCase):
                         self.assertFalse(result["paired"])
                         self.assertEqual(result["journeys"], [])
                         self.assertTrue((output / "result.json").is_file())
+                        self.assertIn("notification-scope/result.json", result["sha256"])
                     else:
                         with self.assertRaises((RuntimeError, FileNotFoundError)):
                             reference.run(checkout, output)
