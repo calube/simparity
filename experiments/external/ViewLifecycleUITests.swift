@@ -9,16 +9,19 @@ final class ViewLifecycleUITests: XCTestCase {
         let (app, toggle) = try openIfElse()
         Thread.sleep(forTimeInterval: 0.5)
         let before = try conditionalState(app, toggle)
-        // The switch's accessibility frame spans the row. On the pinned profile,
-        // the on-state thumb is about half a switch height from the trailing edge.
         let switchFrame = toggle.frame
         let appFrame = app.frame
         guard !switchFrame.isEmpty, !appFrame.isEmpty, appFrame.contains(switchFrame) else {
             throw ObservationError.switchUnavailable
         }
-        let actuatorX = switchFrame.maxX - min(switchFrame.height, switchFrame.width) / 2
-        let offset = CGVector(dx: (actuatorX - appFrame.minX) / appFrame.width,
-                              dy: (switchFrame.midY - appFrame.minY) / appFrame.height)
+        // The accessibility frame spans the row. On the pinned profile the on-state
+        // thumb sits at the trailing end of the switch, exposing the leading track.
+        let actuator = CGPoint(x: switchFrame.maxX - switchFrame.height * 1.25, y: switchFrame.midY)
+        guard switchFrame.contains(actuator) else {
+            throw ObservationError.switchUnavailable
+        }
+        let offset = CGVector(dx: (actuator.x - appFrame.minX) / appFrame.width,
+                              dy: (actuator.y - appFrame.minY) / appFrame.height)
         let target = XCTAttachment(string: "Switch frame: \(switchFrame), tap offset: \(offset)")
         target.name = "diagnostic-view-lifecycle-switch-target"
         target.lifetime = .keepAlways
