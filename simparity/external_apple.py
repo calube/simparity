@@ -2,18 +2,20 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import suppress
+from contextlib import closing, suppress
 import json
 from pathlib import Path
 import platform
 import plistlib
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 from uuid import UUID, uuid4
+from xml.parsers.expat import ExpatError
 
 from . import apple, collect, external
 
@@ -26,6 +28,47 @@ TESTS = {"testConditionalContent": "conditional-content", "testElapsedTime": "el
 REFERENCE_RUNTIME = ("18.6", "22G86")
 REFERENCE_XCODE = ("16.4", "16F6")
 REFERENCE_ARCHITECTURE = "x86_64"
+
+
+def verify_xcresult(bundle: Path) -> str:
+    message = f"Incomplete {bundle.stem} XCResult: {bundle.parent.name}"
+    try:
+        with (bundle / "Info.plist").open("rb") as plist:
+            root = plistlib.load(plist)["rootId"]["hash"]
+        with (bundle / "database.sqlite3").open("rb") as database:
+            header = database.read(16)
+    except (OSError, KeyError, TypeError, ValueError, ExpatError) as error:
+        raise ValueError(message) from error
+    collect.require(header == b"SQLite format 3\0", message)
+    collect.require(isinstance(root, str) and re.fullmatch(r"0~[A-Za-z0-9_-]+={0,2}", root), message)
+    for prefix in ("data.", "refs."):
+        blob = bundle / "Data" / (prefix + root)
+        collect.require(blob.is_file() and blob.stat().st_size > 0, message)
+    return root
+
+
+def verify_native_outcome(bundle: Path, test: str, device: str, profile: dict, outcome: str) -> None:
+    database = (bundle / "database.sqlite3").absolute().as_uri()
+    try:
+        with closing(sqlite3.connect(database + "?mode=ro&immutable=1", uri=True)) as connection:
+            connection.execute("PRAGMA trusted_schema = OFF")
+            destinations = connection.execute("""
+                SELECT device.identifier, device.modelName, destination.architecture,
+                       device.operatingSystemVersionWithBuildNumber
+                FROM RunDestinations AS destination
+                LEFT JOIN Devices AS device ON device.rowid = destination.device_fk
+            """).fetchmany(2)
+            results = connection.execute("""
+                SELECT test.identifier, run.result
+                FROM TestCaseRuns AS run
+                LEFT JOIN TestCases AS test ON test.rowid = run.testCase_fk
+            """).fetchmany(2)
+    except sqlite3.DatabaseError as error:
+        raise ValueError(f"Cannot read the {bundle.stem} native XCTest result") from error
+    expected_device = (device, profile["device"], profile["architecture"], f"{profile['os']} ({profile['build']})")
+    expected_result = {"pass": "Success", "fail": "Failure"}[outcome]
+    collect.require(destinations == [expected_device] and results == [(test, expected_result)],
+                    f"{bundle.stem} native XCResult disagrees with the XCTest export")
 
 
 def _test_identifiers(nodes):

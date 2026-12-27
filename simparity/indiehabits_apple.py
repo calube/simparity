@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 
-from . import apple, collect, external, external_apple, notification_scope
+from . import apple, collect, external, external_apple, indiehabits_journeys_apple, notification_scope
 
 PIN = {
     "revision": "d61cc25b7cc06243ab3b14578cb468c6ccd9847d",
@@ -27,7 +27,7 @@ def source_blockers(log: str, checkout: Path) -> list[int]:
     )})
 
 
-def run(checkout: Path, output: Path) -> dict:
+def run(checkout: Path, output: Path, *, journey_trial: int | None = None) -> dict:
     started = time.monotonic()
     checkout, output = checkout.resolve(), output.resolve()
     if output.is_relative_to(checkout):
@@ -47,6 +47,7 @@ def run(checkout: Path, output: Path) -> dict:
         raise RuntimeError("Missing Apple Simulator SDK")
 
     log_path = output / "build.log"
+    native = None
     with tempfile.TemporaryDirectory(prefix="simparity-indiehabits-") as scratch:
         work = Path(scratch)
         products = work / "products"
@@ -72,6 +73,10 @@ def run(checkout: Path, output: Path) -> dict:
             raise RuntimeError(f"IndieHabits build did not establish a result (exit {code})")
         notification_scope.run([*sdk_command, "swiftc", "-sdk", sdk],
                                output / "notification-scope", work / "notification-modules")
+        if journey_trial is not None:
+            if outcome != "built":
+                raise RuntimeError("IndieHabits journeys require an unchanged Apple build")
+            native = indiehabits_journeys_apple.run(product, output / "journeys", work, journey_trial)
 
     if external.verify_checkout(checkout, PIN) != identity:
         raise RuntimeError("IndieHabits source changed during the build")
@@ -85,6 +90,9 @@ def run(checkout: Path, output: Path) -> dict:
         "sha256": {name: collect.digest((output / name).read_bytes())
                    for name in ("build.log", "notification-scope/result.json")},
     }
+    if native is not None:
+        result["journeys"] = native["journeys"]
+        result["sha256"]["journeys/result.json"] = collect.digest((output / "journeys/result.json").read_bytes())
     collect.write(output / "result.json", result)
     return result
 
@@ -93,14 +101,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkout", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--journey-trial", type=int, choices=(1, 2, 3))
     args = parser.parse_args()
     try:
-        run(args.checkout, args.out)
-    except (OSError, RuntimeError, ValueError, TypeError, AttributeError) as error:
+        result = run(args.checkout, args.out, journey_trial=args.journey_trial)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"Incomplete IndieHabits build reference: {error}", file=sys.stderr)
         return 2
-    # The JSON outcome distinguishes a built app from a measured compiler blocker.
-    return 0
+    return int(args.journey_trial is not None and any(
+        journey["result"] != "pass" for journey in result["journeys"].values()
+    ))
 
 
 if __name__ == "__main__":

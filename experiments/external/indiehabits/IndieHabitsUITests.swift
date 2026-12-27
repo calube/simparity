@@ -1,0 +1,190 @@
+import Foundation
+import XCTest
+
+final class IndieHabitsUITests: XCTestCase {
+    private let bundleID = "com.saikatkumardey.indiehabits"
+    private let saveTitle = "SimParitySave"
+    private let completionTitle = "SimParityComplete"
+
+    @MainActor
+    func testSaveThenRelaunch() throws {
+        let app = XCUIApplication(bundleIdentifier: bundleID)
+        defer { retainHierarchy(app) }
+        app.launch()
+        try allowNotificationsIfPresent(app)
+        let empty = try entries(saveTitle, in: .current, app: app)
+        try create(saveTitle, in: app)
+        let saved = try entries(saveTitle, in: .current, app: app)
+        app.terminate()
+        app.launch()
+        let relaunched = try entries(saveTitle, in: .current, app: app)
+        let counts = [empty, saved, relaunched]
+        try retain(counts, as: "save")
+        XCTAssertEqual(counts, [0, 1, 1], "indiehabits.save")
+    }
+
+    @MainActor
+    func testCompletionThenRelaunch() throws {
+        let app = XCUIApplication(bundleIdentifier: bundleID)
+        defer { retainHierarchy(app) }
+        app.launch()
+        try allowNotificationsIfPresent(app)
+        try create(completionTitle, in: app)
+        app.terminate()
+        app.launch()
+
+        let before = try entries(completionTitle, in: .current, app: app)
+        let list = try onlyVisible(app.collectionViews)
+        let matches = rows(completionTitle, in: list)
+        guard matches.count == 1, let row = matches.first else {
+            throw ObservationError.invalid("Expected one completion row, found \(matches.count)")
+        }
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.5))
+        let finish = row.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: finish)
+        try onlyVisible(app.buttons.matching(identifier: "Complete"), description: "Complete swipe action").tap()
+        Thread.sleep(forTimeInterval: 1)
+        let current = try entries(completionTitle, in: .current, app: app)
+        try select(.completed, in: app)
+        let completed = try entries(completionTitle, in: .completed, app: app)
+        app.terminate()
+        app.launch()
+        try select(.completed, in: app)
+        let relaunched = try entries(completionTitle, in: .completed, app: app)
+
+        let counts = [before, current, completed, relaunched]
+        try retain(counts, as: "completion")
+        XCTAssertEqual(counts, [1, 0, 1, 1], "indiehabits.completion")
+    }
+
+    private enum Tab: String {
+        case current = "Current"
+        case completed = "Completed"
+
+        var emptyLabel: String {
+            self == .current ? "Please add a habit." : "No habits completed yet."
+        }
+    }
+
+    @MainActor
+    private func select(_ tab: Tab, in app: XCUIApplication) throws {
+        let button = try onlyVisible(app.tabBars.buttons.matching(NSPredicate(format: "label == %@", tab.rawValue)),
+                                     description: "\(tab.rawValue) tab")
+        button.tap()
+    }
+
+    @MainActor
+    private func entries(_ title: String, in tab: Tab, app: XCUIApplication) throws -> Int {
+        let bar = try onlyVisible(app.navigationBars, description: "\(tab.rawValue) navigation bar")
+        let heading = switch tab {
+        case .current: NSPredicate(format: "label BEGINSWITH %@", "It's ")
+        case .completed: NSPredicate(format: "label == %@", "Completed Habits")
+        }
+        _ = try onlyVisible(bar.staticTexts.matching(heading), description: "\(tab.rawValue) heading", within: bar.frame)
+        let lists = app.collectionViews.allElementsBoundByIndex.filter(\.isHittable)
+        let empty = app.staticTexts.matching(identifier: tab.emptyLabel)
+            .allElementsBoundByIndex.filter { app.frame.intersects($0.frame) }
+        if lists.isEmpty && empty.count == 1 { return 0 }
+        guard lists.count == 1, let list = lists.first, empty.isEmpty else {
+            throw ObservationError.invalid("\(tab.rawValue) list has \(lists.count) containers and \(empty.count) empty labels")
+        }
+        return rows(title, in: list).count
+    }
+
+    @MainActor
+    private func rows(_ title: String, in list: XCUIElement) -> [XCUIElement] {
+        let label = NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ", ")
+        let cells = list.cells.allElementsBoundByIndex
+        if !cells.isEmpty {
+            return cells.filter {
+                $0.isHittable && (label.evaluate(with: $0) || $0.staticTexts.matching(label).count > 0
+                    || $0.buttons.matching(label).count > 0)
+            }
+        }
+        return list.buttons.matching(label).allElementsBoundByIndex.filter(\.isHittable)
+    }
+
+    @MainActor
+    private func create(_ title: String, in app: XCUIApplication) throws {
+        let empty = try onlyVisible(app.staticTexts.matching(identifier: Tab.current.emptyLabel),
+                                    description: "Current empty label", within: app.frame)
+        let frame = empty.frame
+        let candidates = app.buttons.allElementsBoundByIndex.filter {
+            $0.isHittable && $0.frame.minX >= frame.maxX
+                && $0.frame.minY < frame.maxY && $0.frame.maxY > frame.minY
+        }
+        guard candidates.count == 1, let add = candidates.first else {
+            throw ObservationError.invalid("Expected one Add button beside the empty-state text, found \(candidates.count)")
+        }
+        add.tap()
+        let field = try onlyVisible(app.textFields.matching(identifier: "What do you want to get better at?"))
+        field.tap()
+        var remaining = title[...]
+        while !remaining.isEmpty {
+            let chunk = remaining.prefix(4)
+            field.typeText(String(chunk))
+            remaining = remaining.dropFirst(chunk.count)
+        }
+        guard let entered = field.value as? String, entered == title else {
+            throw ObservationError.invalid("The title field did not contain \(title) before Create")
+        }
+        try onlyVisible(app.buttons.matching(identifier: "Create")).tap()
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    @MainActor
+    private func allowNotificationsIfPresent(_ app: XCUIApplication) throws {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let promptLabel = NSPredicate(format: "label CONTAINS[c] %@",
+                                      "Would Like to Send You Notifications")
+        for host in [springboard, app] {
+            let prompts = host.alerts.containing(promptLabel)
+            if prompts.firstMatch.waitForExistence(timeout: 3) {
+                let prompt = try onlyVisible(prompts)
+                try onlyVisible(prompt.buttons.matching(identifier: "Allow")).tap()
+                return
+            }
+        }
+    }
+
+    @MainActor
+    private func onlyVisible(_ query: XCUIElementQuery, description: String = "element",
+                             within referenceFrame: CGRect? = nil) throws -> XCUIElement {
+        guard query.firstMatch.waitForExistence(timeout: 3) else {
+            throw ObservationError.invalid("Could not find \(description)")
+        }
+        let candidates = query.allElementsBoundByIndex.filter {
+            if let referenceFrame { return referenceFrame.intersects($0.frame) }
+            return $0.isHittable
+        }
+        guard candidates.count == 1, let element = candidates.first else {
+            throw ObservationError.invalid("Expected one visible \(description), found \(candidates.count)")
+        }
+        return element
+    }
+
+    @MainActor
+    private func retainHierarchy(_ app: XCUIApplication) {
+        let attachment = XCTAttachment(string: app.debugDescription)
+        attachment.name = "diagnostic-indiehabits-hierarchy"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func retain(_ value: [Int], as journey: String) throws {
+        let attachment = XCTAttachment(data: try JSONEncoder().encode(value), uniformTypeIdentifier: "public.json")
+        attachment.name = "IndieHabits.\(journey)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private enum ObservationError: LocalizedError {
+        case invalid(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalid(let reason): return reason
+            }
+        }
+    }
+}

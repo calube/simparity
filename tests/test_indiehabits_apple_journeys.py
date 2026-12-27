@@ -1,0 +1,201 @@
+from contextlib import closing
+from pathlib import Path
+import plistlib
+import sqlite3
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from simparity import collect, indiehabits_journeys_apple as reference
+
+
+DEVICE = "00112233-4455-6677-8899-AABBCCDDEEFF"
+OTHER = "11223344-5566-7788-99AA-BBCCDDEEFF00"
+RUNTIME = {"version": "18.6", "buildversion": "22G86"}
+
+
+def trial(archive, journey, counts, *, failure=None, attachment_device=DEVICE):
+    method = reference.METHODS[journey]
+    identifier = f"IndieHabitsUITests/{method}()"
+    case = {"nodeType": "Test Case", "name": f"{method}()", "nodeIdentifier": identifier,
+            "result": "Failed" if failure else "Passed"}
+    if failure:
+        case["children"] = [{"nodeType": "Failure Message", "name": failure}]
+    collect.write(archive / "tests.json", {
+        "devices": [{"deviceId": DEVICE, "platform": "iOS Simulator", "modelName": "iPhone 15",
+                     "architecture": "x86_64", "osVersion": "18.6", "osBuildNumber": "22G86"}],
+        "testNodes": [case],
+    })
+    bundle = archive / reference.BUNDLE
+    root = "0~IndieHabitsTestRoot"
+    data = bundle / "Data"
+    data.mkdir(parents=True, exist_ok=True)
+    (bundle / "Info.plist").write_bytes(plistlib.dumps({"rootId": {"hash": root}}))
+    for prefix in ("data", "refs"):
+        (data / f"{prefix}.{root}").write_bytes(b"test fixture")
+    database = bundle / "database.sqlite3"
+    database.unlink(missing_ok=True)
+    bundle_id = reference.BUNDLE_ID
+    events = [f"Open {bundle_id}", f"    Launch {bundle_id}"]
+    for pid in range(1 if journey == "save" else 2):
+        events += [f"Terminate {bundle_id}:{12345 + pid}", f"Open {bundle_id}", f"    Launch {bundle_id}"]
+    with closing(sqlite3.connect(database)) as db, db:
+        db.executescript("""
+            CREATE TABLE Devices (identifier TEXT, modelName TEXT,
+                                  operatingSystemVersionWithBuildNumber TEXT);
+            CREATE TABLE RunDestinations (device_fk INTEGER, architecture TEXT);
+            CREATE TABLE TestCases (identifier TEXT);
+            CREATE TABLE TestCaseRuns (testCase_fk INTEGER, result TEXT);
+            CREATE TABLE Activities (title TEXT, startTime REAL, parent_fk INTEGER, testCaseRun_fk INTEGER);
+            INSERT INTO RunDestinations VALUES (1, 'x86_64');
+        """)
+        db.execute("INSERT INTO Devices VALUES (?, 'iPhone 15', '18.6 (22G86)')", (DEVICE,))
+        db.execute("INSERT INTO TestCases VALUES (?)", (identifier,))
+        db.execute("INSERT INTO TestCaseRuns VALUES (1, ?)", ("Failure" if failure else "Success",))
+        for index, event in enumerate(events):
+            child = event.startswith(" ")
+            db.execute("INSERT INTO Activities VALUES (?, ?, ?, ?)",
+                       (event.strip(), index, index if child else None, None if child else 1))
+    attachments = archive / "attachments"
+    attachments.mkdir(exist_ok=True)
+    collect.write(attachments / "manifest.json", [{"testIdentifier": identifier, "attachments": [{
+        "deviceId": attachment_device, "suggestedHumanReadableName": f"IndieHabits_0_export.{journey}",
+        "exportedFileName": "observation.json",
+    }]}])
+    collect.write(attachments / "observation.json", counts)
+    (archive / "xcodebuild.log").write_text(
+        "".join(f"    t =    {index}.00s {event}\n" for index, event in enumerate(events))
+    )
+
+
+class IndieHabitsNativeReplayTests(unittest.TestCase):
+    def test_green_requires_the_same_verdict_in_the_native_bundle(self):
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            trial(folder, "save", [0, 1, 1])
+            self.assertEqual(reference.replay(folder, "save", DEVICE, RUNTIME, 0), "pass")
+            database = folder / reference.BUNDLE / "database.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("UPDATE TestCaseRuns SET result = 'Failure'")
+            with self.assertRaisesRegex(ValueError, "IndieHabits native XCResult disagrees"):
+                reference.replay(folder, "save", DEVICE, RUNTIME, 0)
+            database.unlink()
+            with self.assertRaisesRegex(ValueError, "Incomplete IndieHabits XCResult"):
+                reference.replay(folder, "save", DEVICE, RUNTIME, 0)
+
+    def test_green_without_terminating_before_the_next_launch_is_incomplete(self):
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            trial(folder, "save", [0, 1, 1])
+            path = folder / "xcodebuild.log"
+            events = path.read_text().splitlines(keepends=True)
+            path.write_text("".join(event for event in events if "Terminate" not in event))
+            with self.assertRaisesRegex(RuntimeError, "Incomplete IndieHabits launch and relaunch"):
+                reference.replay(folder, "save", DEVICE, RUNTIME, 0)
+
+    def test_green_console_cannot_substitute_for_native_relaunch(self):
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            trial(folder, "save", [0, 1, 1])
+            self.assertEqual(reference.replay(folder, "save", DEVICE, RUNTIME, 0), "pass")
+            with closing(sqlite3.connect(folder / reference.BUNDLE / "database.sqlite3")) as db, db:
+                db.execute("DELETE FROM Activities WHERE title LIKE 'Terminate %'")
+            with self.assertRaisesRegex(RuntimeError, "IndieHabits native launch"):
+                reference.replay(folder, "save", DEVICE, RUNTIME, 0)
+
+    def test_accepts_a_pass_and_a_measured_missing_persistence_failure(self):
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            for journey, expected in reference.COUNTS.items():
+                trial(folder, journey, expected)
+                self.assertEqual(reference.replay(folder, journey, DEVICE, RUNTIME, 0), "pass")
+                counts = [*expected[:-1], 0]
+                message = f'XCTAssertEqual failed: ("{counts}") is not equal to ("{expected}") - indiehabits.{journey}'
+                trial(folder, journey, counts, failure=f"IndieHabitsUITests.swift:25: {message}")
+                self.assertEqual(reference.replay(folder, journey, DEVICE, RUNTIME, 65), "fail")
+
+    def test_rejects_assertion_values_from_a_different_observation(self):
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            trial(
+                folder, "save", [0, 1, 0],
+                failure='IndieHabitsUITests.swift:25: XCTAssertEqual failed: '
+                        '("[0, 0, 0]") is not equal to ("[0, 1, 1]") - indiehabits.save',
+            )
+            with self.assertRaisesRegex(RuntimeError, "assertion disagrees with the captured persistence counts"):
+                reference.replay(folder, "save", DEVICE, RUNTIME, 65)
+
+    def test_refuses_invalid_green_or_wrong_device(self):
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            for counts, device in (([0, 1, 0], DEVICE), ([False, 1, 1], DEVICE), ([0, 1, 1], OTHER)):
+                with self.subTest(counts=counts, device=device):
+                    trial(folder, "save", counts, attachment_device=device)
+                    with self.assertRaises(RuntimeError):
+                        reference.replay(folder, "save", DEVICE, RUNTIME, 0)
+
+    def test_run_installs_the_same_unmodified_product_in_two_fresh_devices(self):
+        devices = iter((DEVICE, OTHER))
+        installed, deleted, invocations = [], [], []
+
+        def invoke(args, **kwargs):
+            command = args[2:3]
+            if command == ["list"]:
+                return SimpleNamespace(stdout="{}")
+            if command == ["create"]:
+                return SimpleNamespace(stdout=next(devices))
+            if command == ["delete"]:
+                deleted.append(args[3])
+                return None
+            if args[1] == "xcresulttool":
+                if command == ["get"]:
+                    return SimpleNamespace(stdout="{}")
+                Path(args[-1]).mkdir()
+            return None
+
+        def record(args, path, timeout):
+            path.write_text("diagnostic output")
+            if args[2:3] == ["install"]:
+                installed.append((args[3], args[4]))
+            if args[1] == "build-for-testing":
+                invocations.append((args[1], timeout))
+            if args[1] == "test-without-building":
+                invocations.append((args[1], next(arg for arg in args if str(arg).startswith("-only-testing:"))))
+                bundle = Path(args[-1])
+                bundle.mkdir()
+                (bundle / "Info.plist").touch()
+            return 0
+
+        with TemporaryDirectory() as temporary:
+            scratch = Path(temporary)
+            app = scratch / "HabitTracker.app"
+            with (patch.object(reference.apple, "_invoke", side_effect=invoke),
+                  patch.object(reference.apple, "_destination", return_value=(dict(RUNTIME, identifier="18.6"), "iPhone15")),
+                  patch.object(reference.reference, "_log", side_effect=record),
+                  patch.object(reference, "replay", return_value="pass") as replay):
+                receipt = reference.run(app, scratch / "proof", scratch, 2)
+            self.assertEqual(receipt["trial"], 2)
+            self.assertEqual(receipt["journeys"]["save"]["device"], DEVICE)
+            self.assertEqual(receipt["journeys"]["completion"]["device"], OTHER)
+            self.assertEqual(replay.call_count, 2)
+        self.assertEqual(installed, [(DEVICE, app), (OTHER, app)])
+        self.assertEqual(deleted, [DEVICE, OTHER])
+        self.assertEqual(invocations, [
+            ("build-for-testing", 900),
+            ("test-without-building", "-only-testing:CountertopUITests/IndieHabitsUITests/testSaveThenRelaunch"),
+            ("test-without-building", "-only-testing:CountertopUITests/IndieHabitsUITests/testCompletionThenRelaunch"),
+        ])
+
+    def test_missing_actual_assertion_is_incomplete(self):
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            for message in (
+                "XCTAssertTrue failed - fixture did not reach the row",
+                "IndieHabitsUITests.swift:25: XCTAssertTrue failed - indiehabits.completion",
+                "IndieHabitsUITests.swift:25: XCTAssertEqual failed: mismatch - indiehabits.completion.other",
+            ):
+                with self.subTest(message=message):
+                    trial(folder, "completion", [1, 0, 1, 0], failure=message)
+                    with self.assertRaisesRegex(RuntimeError, "before its persistence assertion"):
+                        reference.replay(folder, "completion", DEVICE, RUNTIME, 65)
