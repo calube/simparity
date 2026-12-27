@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 
-from . import apple, collect, external, external_apple
+from . import apple, collect, external, external_apple, notification_scope
 
 PIN = {
     "revision": "d61cc25b7cc06243ab3b14578cb468c6ccd9847d",
@@ -70,6 +70,8 @@ def run(checkout: Path, output: Path) -> dict:
             outcome = "source_blocked"
         else:
             raise RuntimeError(f"IndieHabits build did not establish a result (exit {code})")
+        notification_scope.run([*sdk_command, "swiftc", "-sdk", sdk],
+                               output / "notification-scope", work / "notification-modules")
 
     if external.verify_checkout(checkout, PIN) != identity:
         raise RuntimeError("IndieHabits source changed during the build")
@@ -80,7 +82,8 @@ def run(checkout: Path, output: Path) -> dict:
         "profile": {"architecture": arch, "sdk_version": sdk_version, "xcode_version": version,
                     "xcode_build": build},
         "collection_seconds": round(time.monotonic() - started, 3),
-        "sha256": {"build.log": collect.digest(log_path.read_bytes())},
+        "sha256": {name: collect.digest((output / name).read_bytes())
+                   for name in ("build.log", "notification-scope/result.json")},
     }
     collect.write(output / "result.json", result)
     return result
