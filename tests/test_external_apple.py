@@ -156,11 +156,13 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             self.assertEqual((result["build_seconds"], result["test_seconds"]), (5.0, 3.0))
             self.assertFalse(result["paired"])
 
-    def test_conditional_probe_taps_the_trailing_switch_control(self):
+    def test_conditional_probe_centers_one_tap_on_the_on_state_thumb(self):
         probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]
         self.assertIn("let switchFrame = toggle.frame", probe)
         self.assertIn("appFrame.contains(switchFrame)", probe)
-        self.assertIn("switchFrame.maxX - min(24, switchFrame.width / 2)", probe)
+        # The failed native replay used (353, 343), near the inside edge of the
+        # on-state thumb. A 31-point tall row locates the center at (361.5, 343).
+        self.assertIn("switchFrame.maxX - min(switchFrame.height, switchFrame.width) / 2", probe)
         self.assertIn("app.coordinate(withNormalizedOffset: offset).tap()", probe)
         self.assertEqual(probe.count(".tap()"), 1)
         self.assertNotIn("toggle.tap()", probe)

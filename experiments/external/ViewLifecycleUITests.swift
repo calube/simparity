@@ -9,14 +9,14 @@ final class ViewLifecycleUITests: XCTestCase {
         let (app, toggle) = try openIfElse()
         Thread.sleep(forTimeInterval: 0.5)
         let before = try conditionalState(app, toggle)
-        // The labeled row can be wider than the native switch. Resolve the visible
-        // actuator once, then tap in application coordinates as for the navigation row.
+        // The switch's accessibility frame spans the row. On the pinned profile,
+        // the on-state thumb is about half a switch height from the trailing edge.
         let switchFrame = toggle.frame
         let appFrame = app.frame
         guard !switchFrame.isEmpty, !appFrame.isEmpty, appFrame.contains(switchFrame) else {
             throw ObservationError.switchUnavailable
         }
-        let actuatorX = switchFrame.maxX - min(24, switchFrame.width / 2)
+        let actuatorX = switchFrame.maxX - min(switchFrame.height, switchFrame.width) / 2
         let offset = CGVector(dx: (actuatorX - appFrame.minX) / appFrame.width,
                               dy: (switchFrame.midY - appFrame.minY) / appFrame.height)
         let target = XCTAttachment(string: "Switch frame: \(switchFrame), tap offset: \(offset)")
