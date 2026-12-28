@@ -187,6 +187,50 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
             ("test-without-building", "-only-testing:CountertopUITests/IndieHabitsUITests/testCompletionThenRelaunch"),
         ])
 
+    def test_install_timeout_records_registration_without_starting_xctest(self):
+        timeout = RuntimeError("simctl install timed out after 120 seconds")
+
+        def invoke(args, **kwargs):
+            match args[2:3]:
+                case ["list"]:
+                    return SimpleNamespace(stdout="{}")
+                case ["create"]:
+                    return SimpleNamespace(stdout=DEVICE)
+                case ["get_app_container"]:
+                    self.assertEqual(args[3:], [DEVICE, reference.BUNDLE_ID, "app"])
+                    self.assertEqual(kwargs["timeout"], 20)
+                    return SimpleNamespace(returncode=0)
+
+        def record(args, path, budget):
+            path.touch()
+            if args[2:3] == ["bootstatus"]:
+                return 0
+            self.assertEqual(args[2:3], ["install"])
+            self.assertEqual(budget, 120)
+            raise timeout
+
+        with TemporaryDirectory() as temporary:
+            scratch = Path(temporary)
+            output = scratch / "proof"
+            with (patch.object(reference.apple, "_invoke", side_effect=invoke),
+                  patch.object(reference.apple, "_destination", return_value=(dict(RUNTIME, identifier="18.6"), "iPhone15")),
+                  patch.object(reference.reference, "_log", side_effect=record) as logged):
+                with self.assertRaisesRegex(RuntimeError, "simctl install timed out") as error:
+                    reference.run(scratch / "HabitTracker.app", output, scratch, 1)
+            self.assertIs(error.exception, timeout)
+            self.assertEqual(logged.call_count, 2)
+            self.assertEqual(collect.read(output / "save/install-registration.json"), {"lookup_exit": 0})
+            self.assertFalse((output / "result.json").exists())
+
+    def test_read_waits_for_add_sheet_within_existing_navigation_budget(self):
+        fixture = reference.FIXTURE.read_text()
+        entries = fixture.split("private func entries(", 1)[1].split("private func rows", 1)[0]
+        self.assertIn('app.navigationBars.matching(identifier: "Add Habit").firstMatch', entries)
+        self.assertIn("let navigationDeadline = ProcessInfo.processInfo.systemUptime + 3", entries)
+        self.assertIn("timeout: max(0, navigationDeadline - ProcessInfo.processInfo.systemUptime)", entries)
+        self.assertEqual(entries.count("waitForNonExistence("), 1)
+        self.assertLess(entries.index("waitForNonExistence("), entries.index("let bar = try onlyVisible("))
+
     def test_missing_actual_assertion_is_incomplete(self):
         with TemporaryDirectory() as temporary:
             folder = Path(temporary)

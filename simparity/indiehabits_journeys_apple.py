@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import tempfile
 import time
 from uuid import UUID, uuid4
 
@@ -137,8 +138,17 @@ def run(product: Path, output: Path, work: Path, trial: int) -> dict:
             boot = reference._log([*simctl, "bootstatus", device, "-b"], boot_log, 420)
             if boot or "Data Migration Failed" in boot_log.read_text(errors="replace"):
                 raise RuntimeError("IndieHabits simulator failed to boot")
-            if reference._log([*simctl, "install", device, product], folder / "install.log", 120):
-                raise RuntimeError("IndieHabits simulator install failed")
+            try:
+                if reference._log([*simctl, "install", device, product], folder / "install.log", 120):
+                    raise RuntimeError("IndieHabits simulator install failed")
+            except RuntimeError:
+                lookup_exit = None
+                with suppress(RuntimeError), tempfile.TemporaryFile(mode="w+") as capture:
+                    lookup_exit = apple._invoke(
+                        [*simctl, "get_app_container", device, BUNDLE_ID, "app"], timeout=20, log=capture,
+                    ).returncode
+                collect.write(folder / "install-registration.json", {"lookup_exit": lookup_exit})
+                raise
             command = [
                 "-project", host / "Countertop.xcodeproj", "-scheme", "Countertop",
                 "-destination", f"platform=iOS Simulator,id={device}", "-parallel-testing-enabled", "NO",

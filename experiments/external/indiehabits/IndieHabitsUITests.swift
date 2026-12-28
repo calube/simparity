@@ -75,7 +75,13 @@ final class IndieHabitsUITests: XCTestCase {
 
     @MainActor
     private func entries(_ title: String, in tab: Tab, app: XCUIApplication) throws -> Int {
-        let bar = try onlyVisible(app.navigationBars, description: "\(tab.rawValue) navigation bar")
+        let navigationDeadline = ProcessInfo.processInfo.systemUptime + 3
+        let addSheet = app.navigationBars.matching(identifier: "Add Habit").firstMatch
+        guard addSheet.waitForNonExistence(timeout: max(0, navigationDeadline - ProcessInfo.processInfo.systemUptime)) else {
+            throw ObservationError.invalid("Add Habit sheet did not dismiss before reading \(tab.rawValue)")
+        }
+        let bar = try onlyVisible(app.navigationBars, description: "\(tab.rawValue) navigation bar",
+                                  timeout: max(0, navigationDeadline - ProcessInfo.processInfo.systemUptime))
         let heading = switch tab {
         case .current: NSPredicate(format: "label BEGINSWITH %@", "It's ")
         case .completed: NSPredicate(format: "label == %@", "Completed Habits")
@@ -128,6 +134,13 @@ final class IndieHabitsUITests: XCTestCase {
         guard let entered = field.value as? String, entered == title else {
             throw ObservationError.invalid("The title field did not contain \(title) before Create")
         }
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            field.typeText("\n")
+            guard !keyboard.exists, let entered = field.value as? String, entered == title else {
+                throw ObservationError.invalid("Return did not dismiss the keyboard with the entered title intact")
+            }
+        }
         try onlyVisible(app.buttons.matching(identifier: "Create")).tap()
         Thread.sleep(forTimeInterval: 1)
     }
@@ -149,8 +162,8 @@ final class IndieHabitsUITests: XCTestCase {
 
     @MainActor
     private func onlyVisible(_ query: XCUIElementQuery, description: String = "element",
-                             within referenceFrame: CGRect? = nil) throws -> XCUIElement {
-        guard query.firstMatch.waitForExistence(timeout: 3) else {
+                             within referenceFrame: CGRect? = nil, timeout: TimeInterval = 3) throws -> XCUIElement {
+        guard query.firstMatch.waitForExistence(timeout: timeout) else {
             throw ObservationError.invalid("Could not find \(description)")
         }
         let candidates = query.allElementsBoundByIndex.filter {
