@@ -140,7 +140,7 @@ final class IndieHabitsUITests: XCTestCase {
                 throw ObservationError.invalid("Return did not dismiss the keyboard with the entered title intact")
             }
         }
-        try onlyVisible(app.buttons.matching(identifier: "Create")).tap()
+        try pressCenter(of: onlyVisible(app.buttons.matching(identifier: "Create")), in: app)
         Thread.sleep(forTimeInterval: 1)
     }
 
@@ -162,10 +162,23 @@ final class IndieHabitsUITests: XCTestCase {
             let prompts = host.alerts.containing(promptLabel)
             if prompts.firstMatch.waitForExistence(timeout: 3) {
                 let prompt = try onlyVisible(prompts)
-                try onlyVisible(prompt.buttons.matching(identifier: "Allow")).tap()
+                try pressCenter(of: onlyVisible(prompt.buttons.matching(identifier: "Allow")), in: host)
                 return
             }
         }
+    }
+
+    @MainActor
+    private func pressCenter(of button: XCUIElement, in host: XCUIApplication) throws {
+        let viewport = host.frame
+        let frame = button.frame
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        guard viewport.contains(center) else {
+            throw ObservationError.invalid("Button center is outside its host viewport")
+        }
+        let offset = CGVector(dx: (center.x - viewport.minX) / viewport.width,
+                              dy: (center.y - viewport.minY) / viewport.height)
+        host.coordinate(withNormalizedOffset: offset).press(forDuration: 0.12)
     }
 
     @MainActor
