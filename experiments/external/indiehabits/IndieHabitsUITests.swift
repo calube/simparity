@@ -134,15 +134,23 @@ final class IndieHabitsUITests: XCTestCase {
         guard let entered = field.value as? String, entered == title else {
             throw ObservationError.invalid("The title field did not contain \(title) before Create")
         }
-        let keyboard = app.keyboards.firstMatch
-        if keyboard.exists {
+        if keyboardIsOnscreen(in: app) {
             field.typeText("\n")
-            guard !keyboard.exists, let entered = field.value as? String, entered == title else {
+            guard !keyboardIsOnscreen(in: app), let entered = field.value as? String, entered == title else {
                 throw ObservationError.invalid("Return did not dismiss the keyboard with the entered title intact")
             }
         }
         try onlyVisible(app.buttons.matching(identifier: "Create")).tap()
         Thread.sleep(forTimeInterval: 1)
+    }
+
+    @MainActor
+    private func keyboardIsOnscreen(in app: XCUIApplication) -> Bool {
+        let screen = app.frame
+        return app.keyboards.allElementsBoundByIndex.contains {
+            let overlap = screen.intersection($0.frame)
+            return overlap.width > screen.width / 2 && overlap.height > 0
+        }
     }
 
     @MainActor
