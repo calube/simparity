@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from simparity import collect, indiehabits_journeys_apple as reference
+from simparity import collect, indiehabits_journeys_apple as reference, overlay
 
 
 DEVICE = "00112233-4455-6677-8899-AABBCCDDEEFF"
@@ -82,18 +82,23 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
             with (patch.object(reference.Path, "home", return_value=home),
                   patch.object(reference.apple, "_invoke",
                                return_value=SimpleNamespace(stdout=str(container))) as invoke):
-                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE),
+                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE, "SimParitySave"),
                                  {"status": "missing_preferences"})
                 for titles, expected in ((["Other"], 0), (["SimParitySave", "Other", "SimParitySave"], 2)):
                     data = json.dumps([{"title": title} for title in titles]).encode()
                     preference.write_bytes(plistlib.dumps({"habits": data}))
-                    self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE),
+                    self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE, "SimParitySave"),
                                      {"status": "observed", "saved_title_count": expected})
+                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE, "SimParityComplete"),
+                                 {"status": "observed", "saved_title_count": 0})
+                preference.write_bytes(plistlib.dumps({"habits": b'[{"title":"SimParityComplete"}]'}))
+                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE, "SimParityComplete"),
+                                 {"status": "observed", "saved_title_count": 1})
                 preference.write_bytes(plistlib.dumps({"habits": b'[{"other":"SimParitySave"}]'}))
-                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE),
+                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE, "SimParitySave"),
                                  {"status": "unreadable_preferences"})
                 invoke.return_value.stdout = str(home / "outside")
-                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE),
+                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE, "SimParitySave"),
                                  {"status": "unexpected_container"})
                 invoke.assert_called_with([*simctl, "get_app_container", DEVICE, reference.BUNDLE_ID, "data"],
                                           timeout=20)
@@ -216,8 +221,15 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
             self.assertEqual(receipt["journeys"]["save"]["device"], DEVICE)
             self.assertEqual(receipt["journeys"]["completion"]["device"], OTHER)
             self.assertEqual(receipt["journeys"]["save"]["result"], "pass")
-            observe.assert_called_once_with(["xcrun", "simctl"], DEVICE)
-            self.assertEqual(collect.read(scratch / "proof/save/saved-title-diagnostic.json"), diagnostic)
+            self.assertEqual([call.args for call in observe.call_args_list], [
+                (["xcrun", "simctl"], DEVICE, "SimParitySave"),
+                (["xcrun", "simctl"], OTHER, "SimParityComplete"),
+            ])
+            for journey in ("save", "completion"):
+                relative = f"{journey}/saved-title-diagnostic.json"
+                path = scratch / "proof" / relative
+                self.assertEqual(collect.read(path), diagnostic)
+                self.assertEqual(receipt["sha256"][relative], overlay.sha(path))
             self.assertEqual(replay.call_count, 2)
         self.assertEqual(installed, [(DEVICE, app), (OTHER, app)])
         self.assertEqual(deleted, [DEVICE, OTHER])

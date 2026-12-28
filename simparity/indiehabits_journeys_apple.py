@@ -18,6 +18,7 @@ from . import apple, collect, external_apple as reference, overlay
 FIXTURE = reference.ROOT / "experiments/external/indiehabits/IndieHabitsUITests.swift"
 METHODS = {"save": "testSaveThenRelaunch", "completion": "testCompletionThenRelaunch"}
 COUNTS = {"save": [0, 1, 1], "completion": [1, 0, 1, 1]}
+TITLES = {"save": "SimParitySave", "completion": "SimParityComplete"}
 LAUNCHES = {"save": 2, "completion": 3}
 SUITE = "IndieHabitsUITests"
 BUNDLE = "IndieHabits.xcresult"
@@ -32,7 +33,7 @@ def persistence_failure(journey: str, counts: list[int]) -> str:
     return f'XCTAssertEqual failed: ("{counts}") is not equal to ("{COUNTS[journey]}") - indiehabits.{journey}'
 
 
-def _saved_title_diagnostic(simctl: list[str], device: str) -> dict:
+def _saved_title_diagnostic(simctl: list[str], device: str, title: str) -> dict:
     try:
         container = Path(apple._invoke(
             [*simctl, "get_app_container", device, BUNDLE_ID, "data"], timeout=20,
@@ -55,7 +56,7 @@ def _saved_title_diagnostic(simctl: list[str], device: str) -> dict:
             not isinstance(row, dict) or not isinstance(row.get("title"), str) for row in habits
         ):
             return {"status": "unreadable_preferences"}
-        return {"status": "observed", "saved_title_count": sum(row["title"] == "SimParitySave" for row in habits)}
+        return {"status": "observed", "saved_title_count": sum(row["title"] == title for row in habits)}
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException):
         return {"status": "unreadable_preferences"}
 
@@ -219,8 +220,8 @@ def run(product: Path, output: Path, work: Path, trial: int) -> dict:
             ]).stdout)
             apple._invoke(["xcrun", "xcresulttool", "export", "attachments",
                            "--path", bundle, "--output-path", folder / "attachments"])
-            if journey == "save":
-                collect.write(folder / "saved-title-diagnostic.json", _saved_title_diagnostic(simctl, device))
+            collect.write(folder / "saved-title-diagnostic.json",
+                          _saved_title_diagnostic(simctl, device, TITLES[journey]))
             outcomes[journey] = {"device": device, "exit": code,
                                  "result": replay(folder, journey, device, runtime, code)}
         finally:
