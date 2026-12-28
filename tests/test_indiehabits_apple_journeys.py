@@ -1,4 +1,5 @@
 from contextlib import closing
+import json
 from pathlib import Path
 import plistlib
 import sqlite3
@@ -70,6 +71,33 @@ def trial(archive, journey, counts, *, failure=None, device=DEVICE, attachment_d
 
 
 class IndieHabitsNativeReplayTests(unittest.TestCase):
+    def test_saved_title_diagnostic_distinguishes_zero_titles_from_unavailable_preferences(self):
+        with TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            container = (home / "Library/Developer/CoreSimulator/Devices" / DEVICE
+                         / "data/Containers/Data/Application" / OTHER)
+            preference = container / "Library/Preferences" / f"{reference.BUNDLE_ID}.plist"
+            preference.parent.mkdir(parents=True)
+            simctl = ["xcrun", "simctl"]
+            with (patch.object(reference.Path, "home", return_value=home),
+                  patch.object(reference.apple, "_invoke",
+                               return_value=SimpleNamespace(stdout=str(container))) as invoke):
+                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE),
+                                 {"status": "missing_preferences"})
+                for titles, expected in ((["Other"], 0), (["SimParitySave", "Other", "SimParitySave"], 2)):
+                    data = json.dumps([{"title": title} for title in titles]).encode()
+                    preference.write_bytes(plistlib.dumps({"habits": data}))
+                    self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE),
+                                     {"status": "observed", "saved_title_count": expected})
+                preference.write_bytes(plistlib.dumps({"habits": b'[{"other":"SimParitySave"}]'}))
+                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE),
+                                 {"status": "unreadable_preferences"})
+                invoke.return_value.stdout = str(home / "outside")
+                self.assertEqual(reference._saved_title_diagnostic(simctl, DEVICE),
+                                 {"status": "unexpected_container"})
+                invoke.assert_called_with([*simctl, "get_app_container", DEVICE, reference.BUNDLE_ID, "data"],
+                                          timeout=20)
+
     def test_green_requires_the_same_verdict_in_the_native_bundle(self):
         with TemporaryDirectory() as temporary:
             folder = Path(temporary)
@@ -177,14 +205,19 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             scratch = Path(temporary)
             app = scratch / "HabitTracker.app"
+            diagnostic = {"status": "observed", "saved_title_count": 0}
             with (patch.object(reference.apple, "_invoke", side_effect=invoke),
                   patch.object(reference.apple, "_destination", return_value=(dict(RUNTIME, identifier="18.6"), "iPhone15")),
                   patch.object(reference.reference, "_log", side_effect=record),
+                  patch.object(reference, "_saved_title_diagnostic", return_value=diagnostic) as observe,
                   patch.object(reference, "replay", return_value="pass") as replay):
                 receipt = reference.run(app, scratch / "proof", scratch, 2)
             self.assertEqual(receipt["trial"], 2)
             self.assertEqual(receipt["journeys"]["save"]["device"], DEVICE)
             self.assertEqual(receipt["journeys"]["completion"]["device"], OTHER)
+            self.assertEqual(receipt["journeys"]["save"]["result"], "pass")
+            observe.assert_called_once_with(["xcrun", "simctl"], DEVICE)
+            self.assertEqual(collect.read(scratch / "proof/save/saved-title-diagnostic.json"), diagnostic)
             self.assertEqual(replay.call_count, 2)
         self.assertEqual(installed, [(DEVICE, app), (OTHER, app)])
         self.assertEqual(deleted, [DEVICE, OTHER])

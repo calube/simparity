@@ -4,6 +4,7 @@ from contextlib import closing, suppress
 import json
 import math
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import sqlite3
@@ -29,6 +30,34 @@ APP_ACTION = re.compile(
 
 def persistence_failure(journey: str, counts: list[int]) -> str:
     return f'XCTAssertEqual failed: ("{counts}") is not equal to ("{COUNTS[journey]}") - indiehabits.{journey}'
+
+
+def _saved_title_diagnostic(simctl: list[str], device: str) -> dict:
+    try:
+        container = Path(apple._invoke(
+            [*simctl, "get_app_container", device, BUNDLE_ID, "data"], timeout=20,
+        ).stdout.strip())
+        parent = (Path.home() / "Library/Developer/CoreSimulator/Devices" / device
+                  / "data/Containers/Data/Application").resolve()
+        if not container.is_absolute() or container.resolve().parent != parent:
+            return {"status": "unexpected_container"}
+        preferences = container / "Library/Preferences" / f"{BUNDLE_ID}.plist"
+        if not preferences.is_file():
+            return {"status": "missing_preferences"}
+        if (not preferences.resolve().is_relative_to(container.resolve())
+                or preferences.stat().st_size > 1024 * 1024):
+            return {"status": "unreadable_preferences"}
+        data = plistlib.loads(preferences.read_bytes()).get("habits")
+        if data is None:
+            return {"status": "missing_habits"}
+        habits = json.loads(data)
+        if not isinstance(habits, list) or any(
+            not isinstance(row, dict) or not isinstance(row.get("title"), str) for row in habits
+        ):
+            return {"status": "unreadable_preferences"}
+        return {"status": "observed", "saved_title_count": sum(row["title"] == "SimParitySave" for row in habits)}
+    except (OSError, RuntimeError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException):
+        return {"status": "unreadable_preferences"}
 
 
 def _native_actions(bundle: Path, bundle_id: str) -> list[str]:
@@ -190,6 +219,8 @@ def run(product: Path, output: Path, work: Path, trial: int) -> dict:
             ]).stdout)
             apple._invoke(["xcrun", "xcresulttool", "export", "attachments",
                            "--path", bundle, "--output-path", folder / "attachments"])
+            if journey == "save":
+                collect.write(folder / "saved-title-diagnostic.json", _saved_title_diagnostic(simctl, device))
             outcomes[journey] = {"device": device, "exit": code,
                                  "result": replay(folder, journey, device, runtime, code)}
         finally:
