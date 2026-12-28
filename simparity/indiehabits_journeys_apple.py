@@ -135,9 +135,24 @@ def run(product: Path, output: Path, work: Path, trial: int) -> dict:
         device = str(UUID(sim.stdout.strip())).upper()
         try:
             boot_log = folder / "boot.log"
-            boot = reference._log([*simctl, "bootstatus", device, "-b"], boot_log, 420)
+            boot_timeout = 420
+            boot_started = time.monotonic()
+            boot = reference._log([*simctl, "bootstatus", device, "-b"], boot_log, boot_timeout)
             if boot or "Data Migration Failed" in boot_log.read_text(errors="replace"):
                 raise RuntimeError("IndieHabits simulator failed to boot")
+            registry_exit = None
+            try:
+                remaining = boot_timeout - (time.monotonic() - boot_started)
+                if remaining <= 0:
+                    raise RuntimeError("IndieHabits boot budget expired before the app registry check")
+                with tempfile.TemporaryFile(mode="w+") as capture:
+                    registry_exit = apple._invoke(
+                        [*simctl, "listapps", device], timeout=remaining, log=capture,
+                    ).returncode
+                if registry_exit:
+                    raise RuntimeError("IndieHabits simulator app registry check failed")
+            finally:
+                collect.write(folder / "app-registry.json", {"exit": registry_exit})
             try:
                 if reference._log([*simctl, "install", device, product], folder / "install.log", 120):
                     raise RuntimeError("IndieHabits simulator install failed")

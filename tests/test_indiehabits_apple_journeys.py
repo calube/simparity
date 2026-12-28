@@ -137,7 +137,7 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
 
     def test_run_installs_the_same_unmodified_product_in_two_fresh_devices(self):
         devices = iter((DEVICE, OTHER))
-        installed, deleted, invocations = [], [], []
+        installed, deleted, invocations, startup = [], [], [], []
 
         def invoke(args, **kwargs):
             command = args[2:3]
@@ -145,6 +145,10 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                 return SimpleNamespace(stdout="{}")
             if command == ["create"]:
                 return SimpleNamespace(stdout=next(devices))
+            if command == ["listapps"]:
+                startup.append(("registry", args[3]))
+                self.assertTrue(0 < kwargs["timeout"] <= 420)
+                return SimpleNamespace(returncode=0)
             if command == ["delete"]:
                 deleted.append(args[3])
                 return None
@@ -156,7 +160,10 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
 
         def record(args, path, timeout):
             path.write_text("diagnostic output")
+            if args[2:3] == ["bootstatus"]:
+                startup.append(("boot", args[3]))
             if args[2:3] == ["install"]:
+                startup.append(("install", args[3]))
                 installed.append((args[3], args[4]))
             if args[1] == "build-for-testing":
                 invocations.append((args[1], timeout))
@@ -181,6 +188,9 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
             self.assertEqual(replay.call_count, 2)
         self.assertEqual(installed, [(DEVICE, app), (OTHER, app)])
         self.assertEqual(deleted, [DEVICE, OTHER])
+        self.assertEqual(startup, [
+            (step, device) for device in (DEVICE, OTHER) for step in ("boot", "registry", "install")
+        ])
         self.assertEqual(invocations, [
             ("build-for-testing", 900),
             ("test-without-building", "-only-testing:CountertopUITests/IndieHabitsUITests/testSaveThenRelaunch"),
@@ -196,6 +206,8 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                     return SimpleNamespace(stdout="{}")
                 case ["create"]:
                     return SimpleNamespace(stdout=DEVICE)
+                case ["listapps"]:
+                    return SimpleNamespace(returncode=0)
                 case ["get_app_container"]:
                     self.assertEqual(args[3:], [DEVICE, reference.BUNDLE_ID, "app"])
                     self.assertEqual(kwargs["timeout"], 20)
@@ -221,6 +233,42 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
             self.assertEqual(logged.call_count, 2)
             self.assertEqual(collect.read(output / "save/install-registration.json"), {"lookup_exit": 0})
             self.assertFalse((output / "result.json").exists())
+
+    def test_unresponsive_app_registry_stops_before_install(self):
+        for exit_code in (None, 1):
+            with self.subTest(exit_code=exit_code), TemporaryDirectory() as temporary:
+                scratch = Path(temporary)
+                output = scratch / "proof"
+
+                def invoke(args, **kwargs):
+                    match args[2:3]:
+                        case ["list"]:
+                            return SimpleNamespace(stdout="{}")
+                        case ["create"]:
+                            return SimpleNamespace(stdout=DEVICE)
+                        case ["listapps"]:
+                            self.assertEqual(args[3:], [DEVICE])
+                            self.assertEqual(kwargs["timeout"], 360)
+                            if exit_code is None:
+                                raise RuntimeError("app registry did not respond")
+                            return SimpleNamespace(returncode=exit_code)
+
+                def record(args, path, budget):
+                    self.assertEqual(args[2:3], ["bootstatus"])
+                    self.assertEqual(budget, 420)
+                    path.touch()
+                    return 0
+
+                with (patch.object(reference.apple, "_invoke", side_effect=invoke),
+                      patch.object(reference.apple, "_destination",
+                                   return_value=(dict(RUNTIME, identifier="18.6"), "iPhone15")),
+                      patch.object(reference.reference, "_log", side_effect=record) as logged,
+                      patch.object(reference.time, "monotonic", side_effect=[100, 160])):
+                    with self.assertRaisesRegex(RuntimeError, "app registry"):
+                        reference.run(scratch / "HabitTracker.app", output, scratch, 1)
+                self.assertEqual(logged.call_count, 1)
+                self.assertEqual(collect.read(output / "save/app-registry.json"), {"exit": exit_code})
+                self.assertFalse((output / "result.json").exists())
 
     def test_read_waits_for_add_sheet_within_existing_navigation_budget(self):
         fixture = reference.FIXTURE.read_text()
