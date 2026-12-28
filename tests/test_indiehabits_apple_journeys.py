@@ -324,3 +324,15 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                     trial(folder, "completion", [1, 0, 1, 0], failure=message)
                     with self.assertRaisesRegex(RuntimeError, "before its persistence assertion"):
                         reference.replay(folder, "completion", DEVICE, RUNTIME, 65)
+
+    def test_non_dismissing_create_cannot_score_even_with_a_diagnostic_title(self):
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            trial(folder, "save", [0, 1, 1],
+                  failure='IndieHabitsUITests.swift:81: failed: caught error: '
+                          '"invalid(\\"Add Habit sheet did not dismiss before reading Current\\")"')
+            collect.write(folder / "saved-title-diagnostic.json", {
+                "status": "observed", "saved_title_count": 1,
+            })
+            with self.assertRaisesRegex(RuntimeError, "Non-assertion failure.*Add Habit sheet did not dismiss"):
+                reference.replay(folder, "save", DEVICE, RUNTIME, 65)

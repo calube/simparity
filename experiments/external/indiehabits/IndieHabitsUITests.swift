@@ -140,7 +140,7 @@ final class IndieHabitsUITests: XCTestCase {
                 throw ObservationError.invalid("Return did not dismiss the keyboard with the entered title intact")
             }
         }
-        try pressCenter(of: onlyVisible(app.buttons.matching(identifier: "Create")), in: app)
+        try onlyVisible(app.buttons.matching(identifier: "Create")).press(forDuration: 0.12)
         Thread.sleep(forTimeInterval: 1)
     }
 
