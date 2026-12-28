@@ -15,7 +15,8 @@ OTHER = "11223344-5566-7788-99AA-BBCCDDEEFF00"
 RUNTIME = {"version": "18.6", "buildversion": "22G86"}
 
 
-def trial(archive, journey, counts, *, failure=None, attachment_device=DEVICE):
+def trial(archive, journey, counts, *, failure=None, device=DEVICE, attachment_device=DEVICE,
+          root="0~IndieHabitsTestRoot"):
     method = reference.METHODS[journey]
     identifier = f"IndieHabitsUITests/{method}()"
     case = {"nodeType": "Test Case", "name": f"{method}()", "nodeIdentifier": identifier,
@@ -23,12 +24,11 @@ def trial(archive, journey, counts, *, failure=None, attachment_device=DEVICE):
     if failure:
         case["children"] = [{"nodeType": "Failure Message", "name": failure}]
     collect.write(archive / "tests.json", {
-        "devices": [{"deviceId": DEVICE, "platform": "iOS Simulator", "modelName": "iPhone 15",
+        "devices": [{"deviceId": device, "platform": "iOS Simulator", "modelName": "iPhone 15",
                      "architecture": "x86_64", "osVersion": "18.6", "osBuildNumber": "22G86"}],
         "testNodes": [case],
     })
     bundle = archive / reference.BUNDLE
-    root = "0~IndieHabitsTestRoot"
     data = bundle / "Data"
     data.mkdir(parents=True, exist_ok=True)
     (bundle / "Info.plist").write_bytes(plistlib.dumps({"rootId": {"hash": root}}))
@@ -50,7 +50,7 @@ def trial(archive, journey, counts, *, failure=None, attachment_device=DEVICE):
             CREATE TABLE Activities (title TEXT, startTime REAL, parent_fk INTEGER, testCaseRun_fk INTEGER);
             INSERT INTO RunDestinations VALUES (1, 'x86_64');
         """)
-        db.execute("INSERT INTO Devices VALUES (?, 'iPhone 15', '18.6 (22G86)')", (DEVICE,))
+        db.execute("INSERT INTO Devices VALUES (?, 'iPhone 15', '18.6 (22G86)')", (device,))
         db.execute("INSERT INTO TestCases VALUES (?)", (identifier,))
         db.execute("INSERT INTO TestCaseRuns VALUES (1, ?)", ("Failure" if failure else "Success",))
         for index, event in enumerate(events):

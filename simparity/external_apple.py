@@ -28,6 +28,7 @@ TESTS = {"testConditionalContent": "conditional-content", "testElapsedTime": "el
 REFERENCE_RUNTIME = ("18.6", "22G86")
 REFERENCE_XCODE = ("16.4", "16F6")
 REFERENCE_ARCHITECTURE = "x86_64"
+XCTEST_BUDGET = 900
 
 
 def verify_xcresult(bundle: Path) -> str:
@@ -148,7 +149,7 @@ def validate_attachments(directory: Path, outcomes: dict, udid: str) -> None:
         raise RuntimeError("ViewLifecycle observations disagree with XCTest outcomes")
 
 
-def _log(command: list, path: Path, timeout: int) -> int:
+def _log(command: list, path: Path, timeout: int | float) -> int:
     with path.open("x") as stream:
         return apple._invoke(command, log=stream, timeout=timeout).returncode
 
@@ -207,14 +208,26 @@ def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: 
             shutil.copytree(ROOT / "Countertop", host)
             shutil.copyfile(PROBE, host / "CountertopUITests" / PROBE.name)
             bundle = output / "ViewLifecycle.xcresult"
-            start = time.monotonic()
-            code = _log([
-                "xcodebuild", "test", "-project", host / "Countertop.xcodeproj",
+            command = [
+                "-project", host / "Countertop.xcodeproj",
                 "-scheme", "Countertop", "-destination", destination,
                 "-parallel-testing-enabled", "NO", "-derivedDataPath", work / "test-derived",
+            ]
+            start = time.monotonic()
+            if _log(["xcodebuild", "build-for-testing", *command], output / "test-build.log", XCTEST_BUDGET):
+                raise RuntimeError("ViewLifecycle test host did not build")
+            built = time.monotonic()
+            remaining = XCTEST_BUDGET - (built - start)
+            if remaining <= 0:
+                raise RuntimeError("ViewLifecycle test host exhausted the XCTest budget")
+            code = _log([
+                "xcodebuild", "test-without-building", *command,
                 "-only-testing:CountertopUITests/ViewLifecycleUITests", "-resultBundlePath", bundle,
-            ], output / "xcodebuild.log", 900)
-            test_seconds = round(time.monotonic() - start, 3)
+            ], output / "xcodebuild.log", remaining)
+            finished = time.monotonic()
+            test_seconds = round(finished - start, 3)
+            test_host_build_seconds = round(built - start, 3)
+            test_execution_seconds = round(finished - built, 3)
         if code not in (0, 65) or not (bundle / "Info.plist").is_file():
             raise RuntimeError(f"No usable external XCResult (xcodebuild exit {code})")
         raw = apple._invoke(["xcrun", "xcresulttool", "get", "test-results", "tests",
@@ -237,6 +250,7 @@ def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: 
                         "build": runtime["buildversion"], "architecture": report["devices"][0]["architecture"],
                         "xcode_version": match[1], "xcode_build": match[2]},
             "test_exit": code, "build_seconds": build_seconds, "test_seconds": test_seconds,
+            "test_host_build_seconds": test_host_build_seconds, "test_execution_seconds": test_execution_seconds,
             "journeys": outcomes,
         }
     finally:

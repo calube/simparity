@@ -102,6 +102,7 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         }
 
         conflicting_export = False
+        test_commands = []
 
         def invoke(args, **kwargs):
             if args[:2] == ["xcodebuild", "-version"]:
@@ -121,13 +122,15 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
                 (destination / "manifest.json").write_text("[]")
             return SimpleNamespace(returncode=0)
 
-        def log(args, *unused):
+        def log(args, path, timeout):
             if args[:2] == ["xcodebuild", "build"]:
                 derived = Path(args[args.index("-derivedDataPath") + 1])
                 info = derived / "Build/Products/Debug-iphonesimulator/App.app/Info.plist"
                 info.parent.mkdir(parents=True)
                 info.write_bytes(plistlib.dumps({"CFBundleIdentifier": external_apple.BUNDLE_ID}))
-            if args[:2] == ["xcodebuild", "test"]:
+            if args[0] == "xcodebuild" and args[1] != "build":
+                test_commands.append((args[1], timeout, path.name))
+            if args[0] == "xcodebuild" and args[1] in ("test", "test-without-building"):
                 bundle = Path(args[args.index("-resultBundlePath") + 1])
                 bundle.mkdir()
                 (bundle / "Info.plist").touch()
@@ -149,12 +152,22 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             conflicting_export = False
             with (patch.object(external_apple, "validate_attachments"),
                   patch.object(external_apple.time, "monotonic",
-                               side_effect=[100.0, 107.0, 112.0, 115.0, 118.0, 123.0])):
+                               side_effect=[100.0, 107.0, 112.0, 115.0, 116.5, 118.0, 123.0])):
                 result = external_apple.run(manifest, root / "source", root / "complete")
             self.assertEqual(result, json.loads((root / "complete/result.json").read_text()))
+            self.assertEqual(test_commands[-2:], [("build-for-testing", 900, "test-build.log"),
+                                                  ("test-without-building", 898.5, "xcodebuild.log")])
             self.assertEqual(result["collection_seconds"], 23.0)
+            self.assertEqual((result["test_host_build_seconds"], result["test_execution_seconds"]), (1.5, 1.5))
             self.assertEqual((result["build_seconds"], result["test_seconds"]), (5.0, 3.0))
             self.assertFalse(result["paired"])
+            with (patch.object(external_apple.time, "monotonic",
+                               side_effect=[100.0, 107.0, 112.0, 115.0, 1015.0]),
+                  self.assertRaisesRegex(RuntimeError, "exhausted the XCTest budget")):
+                external_apple.run(manifest, root / "source", root / "exhausted")
+            self.assertEqual(test_commands[-1], ("build-for-testing", 900, "test-build.log"))
+            self.assertFalse((root / "exhausted/result.json").exists())
+
 
     def test_conditional_probe_dispatches_one_50_millisecond_switch_touch(self):
         probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]

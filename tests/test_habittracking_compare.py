@@ -23,6 +23,20 @@ class HabitTrackingComparisonTests(unittest.TestCase):
                 self.assertIn(f"          name: {name}\n"
                               f"          path: runs/external/{name}\n", comparison)
 
+    def test_workflow_keeps_collecting_after_a_failed_view_lifecycle_matrix(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/compatibility.yml").read_text()
+        views, habits = workflow.split("\n  habittracking-apple-build:\n", 1)
+        view_job = views.split("\n  external-view-lifecycle-apple:\n", 1)[1]
+        build_job = habits.split("\n  habittracking-apple-journeys:\n", 1)[0]
+        self.assertNotIn("continue-on-error:", view_job)
+        self.assertIn("needs: [external-view-lifecycle-apple]", build_job)
+        self.assertIn(
+            "if: ${{ !cancelled() && (needs.external-view-lifecycle-apple.result == 'success' "
+            "|| needs.external-view-lifecycle-apple.result == 'failure') }}",
+            build_job,
+        )
+
     def test_complete_red_keeps_two_pairs_and_reports_false_passes(self):
         green = {"save": "pass", "completion": "pass"}
         red = {"save": "pass", "completion": "fail"}
