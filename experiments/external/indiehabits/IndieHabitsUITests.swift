@@ -134,9 +134,9 @@ final class IndieHabitsUITests: XCTestCase {
         guard let entered = field.value as? String, entered == title else {
             throw ObservationError.invalid("The title field did not contain \(title) before Create")
         }
-        if keyboardIsOnscreen(in: app) {
+        if try keyboardIsOnscreen(in: app) {
             field.typeText("\n")
-            guard !keyboardIsOnscreen(in: app), let entered = field.value as? String, entered == title else {
+            guard try !keyboardIsOnscreen(in: app), let entered = field.value as? String, entered == title else {
                 throw ObservationError.invalid("Return did not dismiss the keyboard with the entered title intact")
             }
         }
@@ -145,12 +145,33 @@ final class IndieHabitsUITests: XCTestCase {
     }
 
     @MainActor
-    private func keyboardIsOnscreen(in app: XCUIApplication) -> Bool {
+    private func keyboardIsOnscreen(in app: XCUIApplication) throws -> Bool {
         let screen = app.frame
-        return app.keyboards.allElementsBoundByIndex.contains {
-            let overlap = screen.intersection($0.frame)
-            return overlap.width > screen.width / 2 && overlap.height > 0
+        return try Self.keyboardIsOnscreen(in: app.debugDescription, within: screen)
+    }
+
+    private static func keyboardIsOnscreen(in hierarchy: String, within screen: CGRect) throws -> Bool {
+        guard screen.width > 0, screen.height > 0,
+              let subtree = hierarchy.range(of: "\nElement subtree:\n"),
+              let root = hierarchy[subtree.upperBound...].split(whereSeparator: \.isNewline).first,
+              root.trimmingCharacters(in: .whitespaces).hasPrefix("→Application,") else {
+            throw ObservationError.invalid("Could not read the application hierarchy for keyboard visibility")
         }
+        let geometry = #/^Keyboard, (?:0x[0-9a-fA-F]+, )?\{\{(-?[0-9]+(?:\.[0-9]+)?), (-?[0-9]+(?:\.[0-9]+)?)\}, \{([0-9]+(?:\.[0-9]+)?), ([0-9]+(?:\.[0-9]+)?)\}\}(?:,|$)/#
+        var isOnscreen = false
+        for row in hierarchy[subtree.upperBound...].split(whereSeparator: \.isNewline) {
+            let element = row.trimmingCharacters(in: .whitespaces)
+            guard element.hasPrefix("Keyboard,") else { continue }
+            guard let match = element.prefixMatch(of: geometry),
+                  let x = Double(match.1), let y = Double(match.2),
+                  let width = Double(match.3), let height = Double(match.4) else {
+                throw ObservationError.invalid("The keyboard in the accessibility snapshot has no readable frame")
+            }
+            let frame = CGRect(x: x, y: y, width: width, height: height)
+            let overlap = screen.intersection(frame)
+            isOnscreen = isOnscreen || (overlap.width > screen.width / 2 && overlap.height > 0)
+        }
+        return isOnscreen
     }
 
     @MainActor
