@@ -1,0 +1,56 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from simparity import collect, diagnose_indiehabits_create as diagnostic
+
+
+class IndieHabitsCreateDiagnostic(unittest.TestCase):
+    def test_replay_distinguishes_create_assertion_from_setup_failure(self):
+        control, navigation = diagnostic.METHODS
+        results = {control: "pass", navigation: "fail"}
+        diagnostic.validate(results, {navigation: ["Test.swift:42: " + diagnostic.ASSERTION]})
+        for invalid in ({navigation: ["Test.swift:20: keyboard did not appear"]}, {}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                diagnostic.validate(results, invalid)
+        with self.assertRaises(ValueError):
+            diagnostic.validate({control: "pass", navigation: "skip"}, {})
+
+    def test_uses_disposable_source_and_keeps_evidence_outside_the_scored_loader(self):
+        original = collect.ROOT / "Countertop/Countertop/CountertopApp.swift"
+        scored = original.read_bytes()
+        control, navigation = diagnostic.METHODS
+
+        def collect_sample(project, output, device, major, *, only_testing, capture_counter_trace):
+            self.assertEqual((device, major), ("iPhone 15", 18))
+            self.assertEqual(only_testing, diagnostic.SELECTORS)
+            self.assertTrue(capture_counter_trace)
+            self.assertEqual((project / "Countertop/CountertopApp.swift").read_bytes(),
+                             (diagnostic.FIXTURES / "CreateGestureApp.swift").read_bytes())
+            output.mkdir()
+            collect.write(output / "apple.json", {
+                "udid": str(uuid4()), "device": device, "runtime_version": "18.6", "runtime_build": "22G86",
+                "xcode_version": "16.4", "xcode_build": "16F6", "architecture": "x86_64",
+                "failure_messages": {},
+            })
+            for path in ("tests.json", "xcodebuild.log"):
+                (output / path).write_text("fixture")
+            (output / "counter-trace.log").write_text(
+                "create.dismiss scope=content\ncreate.action scope=content\ncreate.dismiss scope=navigation\ncreate.action scope=navigation\n")
+            return {control: "pass", navigation: "pass"}
+
+        with TemporaryDirectory() as tmp, patch.object(diagnostic.platform, "system", return_value="Darwin"), \
+                patch.object(diagnostic.platform, "machine", return_value="x86_64"), \
+                patch.object(diagnostic.apple, "run", side_effect=collect_sample), \
+                patch.object(diagnostic.reference, "verify_xcresult", side_effect=lambda _: str(uuid4())):
+            output = Path(tmp) / "evidence"
+            report = diagnostic.run(output)
+            self.assertEqual(set(report["samples"]), {"1", "2", "3"})
+            self.assertTrue(report["complete"])
+            self.assertFalse(report["paired"])
+            self.assertEqual(collect.read(output / "diagnostic.json"), report)
+            with self.assertRaises(FileNotFoundError):
+                collect.load(output, "apple")
+        self.assertEqual(original.read_bytes(), scored)

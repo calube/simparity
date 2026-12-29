@@ -29,6 +29,8 @@ class HabitTrackingComparisonTests(unittest.TestCase):
         views, habits = workflow.split("\n  habittracking-apple-build:\n", 1)
         view_job = views.split("\n  external-view-lifecycle-apple:\n", 1)[1]
         build_job = habits.split("\n  habittracking-apple-journeys:\n", 1)[0]
+        trials_job = habits.split("\n  habittracking-apple-journeys:\n", 1)[1].split("\n  compare-habittracking:\n", 1)[0]
+        self.assertIn("if: ${{ !cancelled() && needs.habittracking-apple-build.result == 'success' }}", trials_job)
         self.assertNotIn("continue-on-error:", view_job)
         self.assertIn("needs: [external-view-lifecycle-apple]", build_job)
         self.assertIn(
