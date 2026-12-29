@@ -135,23 +135,36 @@ final class IndieHabitsUITests: XCTestCase {
             throw ObservationError.invalid("The title field did not contain \(title) before Create")
         }
         let viewport = app.frame
-        if let keyboardTop = try Self.onscreenKeyboardTop(in: app.debugDescription, within: viewport) {
-            let previews = app.staticTexts.matching(identifier: "Creativity, inspiration, ideas")
-                .allElementsBoundByIndex.map(\.frame).filter {
-                    $0.width > 0 && $0.height > 0 && viewport.contains($0) && $0.maxY <= keyboardTop
+        let beforeDismissal = app.debugDescription
+        var afterDismissal: String?
+        do {
+            if let keyboardTop = try Self.onscreenKeyboardTop(in: beforeDismissal, within: viewport) {
+                let previews = app.staticTexts.matching(identifier: "Creativity, inspiration, ideas")
+                    .allElementsBoundByIndex.map(\.frame).filter {
+                        $0.width > 0 && $0.height > 0 && viewport.contains($0) && $0.maxY <= keyboardTop
+                    }
+                guard previews.count == 1, let preview = previews.first else {
+                    throw ObservationError.invalid("Could not find the passive symbol preview above the keyboard")
                 }
-            guard previews.count == 1, let preview = previews.first else {
-                throw ObservationError.invalid("Could not find the passive symbol preview above the keyboard")
+                let offset = CGVector(dx: (preview.midX - viewport.minX) / viewport.width,
+                                      dy: (preview.midY - viewport.minY) / viewport.height)
+                app.coordinate(withNormalizedOffset: offset).tap()
+                let snapshot = app.debugDescription
+                afterDismissal = snapshot
+                guard try Self.onscreenKeyboardTop(in: snapshot, within: app.frame) == nil,
+                      let entered = field.value as? String, entered == title else {
+                    throw ObservationError.invalid("Tapping the preview did not dismiss the keyboard with the title intact")
+                }
             }
-            let offset = CGVector(dx: (preview.midX - viewport.minX) / viewport.width,
-                                  dy: (preview.midY - viewport.minY) / viewport.height)
-            app.coordinate(withNormalizedOffset: offset).tap()
-            guard try Self.onscreenKeyboardTop(in: app.debugDescription, within: app.frame) == nil,
-                  let entered = field.value as? String, entered == title else {
-                throw ObservationError.invalid("Tapping the preview did not dismiss the keyboard with the title intact")
+            try onlyVisible(app.buttons.matching(identifier: "Create"),
+                                description: "Create").press(forDuration: 0.12)
+        } catch {
+            retainHierarchy(beforeDismissal, named: "diagnostic-indiehabits-before-dismissal")
+            if let afterDismissal {
+                retainHierarchy(afterDismissal, named: "diagnostic-indiehabits-after-dismissal")
             }
+            throw error
         }
-        try onlyVisible(app.buttons.matching(identifier: "Create")).press(forDuration: 0.12)
         Thread.sleep(forTimeInterval: 1)
     }
 
@@ -227,8 +240,13 @@ final class IndieHabitsUITests: XCTestCase {
 
     @MainActor
     private func retainHierarchy(_ app: XCUIApplication) {
-        let attachment = XCTAttachment(string: app.debugDescription)
-        attachment.name = "diagnostic-indiehabits-hierarchy"
+        retainHierarchy(app.debugDescription, named: "diagnostic-indiehabits-hierarchy")
+    }
+
+    @MainActor
+    private func retainHierarchy(_ snapshot: String, named name: String) {
+        let attachment = XCTAttachment(string: snapshot)
+        attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
     }

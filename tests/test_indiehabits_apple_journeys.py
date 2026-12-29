@@ -336,9 +336,9 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
         preview = 'app.staticTexts.matching(identifier: "Creativity, inspiration, ideas")'
         geometry = "$0.width > 0 && $0.height > 0 && viewport.contains($0) && $0.maxY <= keyboardTop"
         gesture = "app.coordinate(withNormalizedOffset: offset).tap()"
-        check = "guard try Self.onscreenKeyboardTop(in: app.debugDescription, within: app.frame) == nil"
+        check = "guard try Self.onscreenKeyboardTop(in: snapshot, within: app.frame) == nil"
         title = "let entered = field.value as? String, entered == title"
-        action = 'onlyVisible(app.buttons.matching(identifier: "Create")).press(forDuration: 0.12)'
+        action = 'description: "Create").press(forDuration: 0.12)'
         self.assertIn(preview, create)
         self.assertNotIn("field.typeText", create[create.index(preview):])
         self.assertIn(geometry, create)
@@ -348,6 +348,13 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
         self.assertLess(create.index(geometry), create.index(gesture))
         self.assertLess(create.index(gesture), create.index(check))
         self.assertIn(title, create[create.index(check):create.index(action)])
+        self.assertIn("let beforeDismissal = app.debugDescription", create)
+        self.assertIn("let snapshot = app.debugDescription\n                afterDismissal = snapshot", create)
+        self.assertEqual(create.count("app.debugDescription"), 2)
+        failure = create.split("} catch {", 1)[1]
+        self.assertIn('retainHierarchy(beforeDismissal, named: "diagnostic-indiehabits-before-dismissal")', failure)
+        self.assertIn('retainHierarchy(afterDismissal, named: "diagnostic-indiehabits-after-dismissal")', failure)
+        self.assertIn("throw error", failure)
 
     def test_read_waits_for_add_sheet_within_existing_navigation_budget(self):
         fixture = reference.FIXTURE.read_text()
