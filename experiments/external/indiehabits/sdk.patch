@@ -392,3 +392,22 @@ index c6c04ac..d0468aa 100644
              if ([r respondsToSelector:action]) { target = r; break; }
      }
      if (!target) return NO;
+diff --git a/isim/frameworks/UIKit/UIPresentation.m b/isim/frameworks/UIKit/UIPresentation.m
+index a18bc9d..7ad6198 100644
+--- a/isim/frameworks/UIKit/UIPresentation.m
++++ b/isim/frameworks/UIKit/UIPresentation.m
+@@ -384,3 +384,13 @@ UITraitCollection *isim_ui_presented_traits(UIViewController *vc, UIViewControll
+ }
+-- (void)touchesEnded:(NSSet *)t withEvent:(UIEvent *)e { [self.presentation tappedOutside]; }
++- (void)touchesEnded:(NSSet *)t withEvent:(UIEvent *)e {
++    __IsimPresentation *p = self.presentation;
++    for (UITouch *touch in t) {
++        UIView *hit = touch.view;
++        if (hit && (hit == self || hit == p.dim)) {
++            [p tappedOutside];
++            return;
++        }
++    }
++    [super touchesEnded:t withEvent:e];
++}
+ @end
