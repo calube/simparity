@@ -377,3 +377,18 @@ index d90be43..ea4abdf 100644
      }
  }
  func _format(_ format: String, _ args: [String]) -> String {
+diff --git a/isim/frameworks/UIKit/UIApplication.m b/isim/frameworks/UIKit/UIApplication.m
+index c6c04ac..d0468aa 100644
+--- a/isim/frameworks/UIKit/UIApplication.m
++++ b/isim/frameworks/UIKit/UIApplication.m
+@@ -846,7 +846,9 @@ static BOOL requires_full_screen(void) {
+ - (void)endIgnoringInteractionEvents {}
+ - (BOOL)sendAction:(SEL)action to:(id)target from:(id)sender forEvent:(UIEvent *)event {
+     if (!target) {
+-        for (UIResponder *r = [sender isKindOfClass:[UIResponder class]] ? sender : nil; r; r = r.nextResponder)
++        UIResponder *start = [sender isKindOfClass:[UIResponder class]] ? sender : nil;
++        if (!sender) start = isim_ui_first_responder();
++        for (UIResponder *r = start; r; r = r.nextResponder)
+             if ([r respondsToSelector:action]) { target = r; break; }
+     }
+     if (!target) return NO;

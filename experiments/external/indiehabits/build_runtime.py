@@ -14,7 +14,7 @@ from simparity import collect, external, indiehabits_journeys_linux as linux, ov
 
 
 REVISION = "a9d8a1b82ef570e925c3d950706c8e8447f59a91"
-TREE = "b82457d0a75e860a902e58cc9300230f5066742d"
+TREE = "521c3cb140eba96d36bd7525cc8013cb671c20b0"
 PATCH = Path(__file__).with_name("sdk.patch")
 FOUNDATION_HEADER = Path("System/Library/Frameworks/Foundation.framework/Headers/NSUserDefaults.h")
 

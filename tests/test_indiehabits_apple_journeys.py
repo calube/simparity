@@ -332,17 +332,22 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
 
     def test_create_dismisses_the_keyboard_via_the_passive_preview(self):
         fixture = reference.FIXTURE.read_text()
-        create = fixture.split("private func create(", 1)[1].split("private func keyboardIsOnscreen", 1)[0]
-        dismiss = create.split("if try keyboardIsOnscreen(in: app) {", 1)[1]
+        create = fixture.split("private func create(", 1)[1].split("private static func onscreenKeyboardTop", 1)[0]
         preview = 'app.staticTexts.matching(identifier: "Creativity, inspiration, ideas")'
-        check = "guard try !keyboardIsOnscreen(in: app), let entered = field.value as? String, entered == title"
+        geometry = "$0.width > 0 && $0.height > 0 && viewport.contains($0) && $0.maxY <= keyboardTop"
+        gesture = "app.coordinate(withNormalizedOffset: offset).tap()"
+        check = "guard try Self.onscreenKeyboardTop(in: app.debugDescription, within: app.frame) == nil"
+        title = "let entered = field.value as? String, entered == title"
         action = 'onlyVisible(app.buttons.matching(identifier: "Create")).press(forDuration: 0.12)'
-        self.assertIn(preview, dismiss)
-        self.assertNotIn("field.typeText", dismiss)
-        self.assertEqual(dismiss.count("preview.tap()"), 1)
-        self.assertEqual(dismiss.count(action), 1)
-        self.assertLess(dismiss.index("preview.tap()"), dismiss.index(check))
-        self.assertLess(dismiss.index(check), dismiss.index(action))
+        self.assertIn(preview, create)
+        self.assertNotIn("field.typeText", create[create.index(preview):])
+        self.assertIn(geometry, create)
+        self.assertIn("guard previews.count == 1", create)
+        self.assertEqual(create.count(gesture), 1)
+        self.assertEqual(create.count(action), 1)
+        self.assertLess(create.index(geometry), create.index(gesture))
+        self.assertLess(create.index(gesture), create.index(check))
+        self.assertIn(title, create[create.index(check):create.index(action)])
 
     def test_read_waits_for_add_sheet_within_existing_navigation_budget(self):
         fixture = reference.FIXTURE.read_text()

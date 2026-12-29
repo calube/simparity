@@ -134,14 +134,20 @@ final class IndieHabitsUITests: XCTestCase {
         guard let entered = field.value as? String, entered == title else {
             throw ObservationError.invalid("The title field did not contain \(title) before Create")
         }
-        if try keyboardIsOnscreen(in: app) {
+        let viewport = app.frame
+        if let keyboardTop = try Self.onscreenKeyboardTop(in: app.debugDescription, within: viewport) {
             let previews = app.staticTexts.matching(identifier: "Creativity, inspiration, ideas")
-                .allElementsBoundByIndex.filter(\.isHittable)
+                .allElementsBoundByIndex.map(\.frame).filter {
+                    $0.width > 0 && $0.height > 0 && viewport.contains($0) && $0.maxY <= keyboardTop
+                }
             guard previews.count == 1, let preview = previews.first else {
                 throw ObservationError.invalid("Could not find the passive symbol preview above the keyboard")
             }
-            preview.tap()
-            guard try !keyboardIsOnscreen(in: app), let entered = field.value as? String, entered == title else {
+            let offset = CGVector(dx: (preview.midX - viewport.minX) / viewport.width,
+                                  dy: (preview.midY - viewport.minY) / viewport.height)
+            app.coordinate(withNormalizedOffset: offset).tap()
+            guard try Self.onscreenKeyboardTop(in: app.debugDescription, within: app.frame) == nil,
+                  let entered = field.value as? String, entered == title else {
                 throw ObservationError.invalid("Tapping the preview did not dismiss the keyboard with the title intact")
             }
         }
@@ -149,13 +155,7 @@ final class IndieHabitsUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
     }
 
-    @MainActor
-    private func keyboardIsOnscreen(in app: XCUIApplication) throws -> Bool {
-        let screen = app.frame
-        return try Self.keyboardIsOnscreen(in: app.debugDescription, within: screen)
-    }
-
-    private static func keyboardIsOnscreen(in hierarchy: String, within screen: CGRect) throws -> Bool {
+    private static func onscreenKeyboardTop(in hierarchy: String, within screen: CGRect) throws -> CGFloat? {
         guard screen.width > 0, screen.height > 0,
               let subtree = hierarchy.range(of: "\nElement subtree:\n"),
               let root = hierarchy[subtree.upperBound...].split(whereSeparator: \.isNewline).first,
@@ -163,7 +163,7 @@ final class IndieHabitsUITests: XCTestCase {
             throw ObservationError.invalid("Could not read the application hierarchy for keyboard visibility")
         }
         let geometry = #/^Keyboard, (?:0x[0-9a-fA-F]+, )?\{\{(-?[0-9]+(?:\.[0-9]+)?), (-?[0-9]+(?:\.[0-9]+)?)\}, \{([0-9]+(?:\.[0-9]+)?), ([0-9]+(?:\.[0-9]+)?)\}\}(?:,|$)/#
-        var isOnscreen = false
+        var top: CGFloat?
         for row in hierarchy[subtree.upperBound...].split(whereSeparator: \.isNewline) {
             let element = row.trimmingCharacters(in: .whitespaces)
             guard element.hasPrefix("Keyboard,") else { continue }
@@ -174,9 +174,11 @@ final class IndieHabitsUITests: XCTestCase {
             }
             let frame = CGRect(x: x, y: y, width: width, height: height)
             let overlap = screen.intersection(frame)
-            isOnscreen = isOnscreen || (overlap.width > screen.width / 2 && overlap.height > 0)
+            if overlap.width > screen.width / 2 && overlap.height > 0 {
+                top = min(top ?? overlap.minY, overlap.minY)
+            }
         }
-        return isOnscreen
+        return top
     }
 
     @MainActor

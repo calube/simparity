@@ -29,7 +29,7 @@ RUNTIME_FILES = (
     "sdk/usr/lib/swift/" + overlay.MODULE,
 )
 SDK_SOURCE = "a9d8a1b82ef570e925c3d950706c8e8447f59a91"
-SDK_TREE = "b82457d0a75e860a902e58cc9300230f5066742d"
+SDK_TREE = "521c3cb140eba96d36bd7525cc8013cb671c20b0"
 RECIPE = external.ROOT / "experiments/external/indiehabits"
 HOST = "CountertopUITests"
 LAUNCHES = {"save": 2, "completion": 3}
