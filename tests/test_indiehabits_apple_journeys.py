@@ -169,6 +169,12 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                         reference.replay(folder, "save", DEVICE, RUNTIME, 0)
 
     def test_run_installs_the_same_unmodified_product_in_two_fresh_devices(self):
+        self._assert_two_device_run()
+
+    def test_incomplete_save_replay_preserves_completion_evidence_without_a_receipt(self):
+        self._assert_two_device_run(RuntimeError("test stopped before the Save assertion"))
+
+    def _assert_two_device_run(self, save_error=None):
         devices = iter((DEVICE, OTHER))
         installed, deleted, invocations, startup = [], [], [], []
 
@@ -215,12 +221,20 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                   patch.object(reference.apple, "_destination", return_value=(dict(RUNTIME, identifier="18.6"), "iPhone15")),
                   patch.object(reference.reference, "_log", side_effect=record),
                   patch.object(reference, "_saved_title_diagnostic", return_value=diagnostic) as observe,
-                  patch.object(reference, "replay", return_value="pass") as replay):
-                receipt = reference.run(app, scratch / "proof", scratch, 2)
-            self.assertEqual(receipt["trial"], 2)
-            self.assertEqual(receipt["journeys"]["save"]["device"], DEVICE)
-            self.assertEqual(receipt["journeys"]["completion"]["device"], OTHER)
-            self.assertEqual(receipt["journeys"]["save"]["result"], "pass")
+                  patch.object(reference, "replay", side_effect=[save_error or "pass", "pass"]) as replay):
+                if save_error is None:
+                    receipt = reference.run(app, scratch / "proof", scratch, 2)
+                else:
+                    with self.assertRaises(RuntimeError) as raised:
+                        reference.run(app, scratch / "proof", scratch, 2)
+                    self.assertIs(raised.exception, save_error)
+                    self.assertFalse((scratch / "proof/result.json").exists())
+                    receipt = None
+            if receipt is not None:
+                self.assertEqual(receipt["trial"], 2)
+                self.assertEqual(receipt["journeys"]["save"]["device"], DEVICE)
+                self.assertEqual(receipt["journeys"]["completion"]["device"], OTHER)
+                self.assertEqual(receipt["journeys"]["save"]["result"], "pass")
             self.assertEqual([call.args for call in observe.call_args_list], [
                 (["xcrun", "simctl"], DEVICE, "SimParitySave"),
                 (["xcrun", "simctl"], OTHER, "SimParityComplete"),
@@ -229,7 +243,8 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                 relative = f"{journey}/saved-title-diagnostic.json"
                 path = scratch / "proof" / relative
                 self.assertEqual(collect.read(path), diagnostic)
-                self.assertEqual(receipt["sha256"][relative], overlay.sha(path))
+                if receipt is not None:
+                    self.assertEqual(receipt["sha256"][relative], overlay.sha(path))
             self.assertEqual(replay.call_count, 2)
         self.assertEqual(installed, [(DEVICE, app), (OTHER, app)])
         self.assertEqual(deleted, [DEVICE, OTHER])

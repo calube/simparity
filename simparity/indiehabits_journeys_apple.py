@@ -157,6 +157,7 @@ def run(product: Path, output: Path, work: Path, trial: int) -> dict:
         json.loads(listing.stdout), reference.DEVICE, 18, runtime_pin=reference.REFERENCE_RUNTIME,
     )
     outcomes = {}
+    replay_error = None
     compiled = False
     for journey, method in METHODS.items():
         folder = output / journey
@@ -222,12 +223,19 @@ def run(product: Path, output: Path, work: Path, trial: int) -> dict:
                            "--path", bundle, "--output-path", folder / "attachments"])
             collect.write(folder / "saved-title-diagnostic.json",
                           _saved_title_diagnostic(simctl, device, TITLES[journey]))
-            outcomes[journey] = {"device": device, "exit": code,
-                                 "result": replay(folder, journey, device, runtime, code)}
+            try:
+                result = replay(folder, journey, device, runtime, code)
+            except RuntimeError as error:
+                if replay_error is None:
+                    replay_error = error
+            else:
+                outcomes[journey] = {"device": device, "exit": code, "result": result}
         finally:
             with suppress(RuntimeError):
                 apple._invoke([*simctl, "shutdown", device])
             apple._invoke([*simctl, "delete", device])
+    if replay_error is not None:
+        raise replay_error
     if len({outcome["device"] for outcome in outcomes.values()}) != len(METHODS):
         raise RuntimeError("Reused IndieHabits simulator")
     receipt = {
