@@ -330,6 +330,20 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                 self.assertEqual(collect.read(output / "save/app-registry.json"), {"exit": exit_code})
                 self.assertFalse((output / "result.json").exists())
 
+    def test_create_dismisses_the_keyboard_via_the_passive_preview(self):
+        fixture = reference.FIXTURE.read_text()
+        create = fixture.split("private func create(", 1)[1].split("private func keyboardIsOnscreen", 1)[0]
+        dismiss = create.split("if try keyboardIsOnscreen(in: app) {", 1)[1]
+        preview = 'app.staticTexts.matching(identifier: "Creativity, inspiration, ideas")'
+        check = "guard try !keyboardIsOnscreen(in: app), let entered = field.value as? String, entered == title"
+        action = 'onlyVisible(app.buttons.matching(identifier: "Create")).press(forDuration: 0.12)'
+        self.assertIn(preview, dismiss)
+        self.assertNotIn("field.typeText", dismiss)
+        self.assertEqual(dismiss.count("preview.tap()"), 1)
+        self.assertEqual(dismiss.count(action), 1)
+        self.assertLess(dismiss.index("preview.tap()"), dismiss.index(check))
+        self.assertLess(dismiss.index(check), dismiss.index(action))
+
     def test_read_waits_for_add_sheet_within_existing_navigation_budget(self):
         fixture = reference.FIXTURE.read_text()
         entries = fixture.split("private func entries(", 1)[1].split("private func rows", 1)[0]

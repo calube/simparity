@@ -135,9 +135,14 @@ final class IndieHabitsUITests: XCTestCase {
             throw ObservationError.invalid("The title field did not contain \(title) before Create")
         }
         if try keyboardIsOnscreen(in: app) {
-            field.typeText("\n")
+            let previews = app.staticTexts.matching(identifier: "Creativity, inspiration, ideas")
+                .allElementsBoundByIndex.filter(\.isHittable)
+            guard previews.count == 1, let preview = previews.first else {
+                throw ObservationError.invalid("Could not find the passive symbol preview above the keyboard")
+            }
+            preview.tap()
             guard try !keyboardIsOnscreen(in: app), let entered = field.value as? String, entered == title else {
-                throw ObservationError.invalid("Return did not dismiss the keyboard with the entered title intact")
+                throw ObservationError.invalid("Tapping the preview did not dismiss the keyboard with the title intact")
             }
         }
         try onlyVisible(app.buttons.matching(identifier: "Create")).press(forDuration: 0.12)
