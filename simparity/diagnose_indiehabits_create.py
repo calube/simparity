@@ -13,7 +13,8 @@ from . import apple, collect, external_apple as reference
 
 
 FIXTURES = collect.ROOT / "experiments/external/indiehabits"
-METHODS = ("testCreateWithContentGesture", "testCreateWithNavigationGesture")
+METHODS = ("testCreateWithContentGesture", "testCreateWithNavigationGesture", "testDragWithinCreate")
+SCOPES = ("content", "navigation", "drag")
 SELECTORS = tuple(f"CountertopUITests/CreateGestureUITests/{method}" for method in METHODS)
 ASSERTION = "XCTAssertTrue failed - create.navigationButton"
 
@@ -68,7 +69,7 @@ def run(out: Path) -> dict:
             validate(observed, meta["failure_messages"])
             trace = (folder / "counter-trace.log").read_bytes()
             traces = {}
-            for scope in ("content", "navigation"):
+            for scope in SCOPES:
                 dismissals = trace.count(f"create.dismiss scope={scope}".encode())
                 actions = trace.count(f"create.action scope={scope}".encode())
                 collect.require(dismissals >= 1, "Missing Create diagnostic keyboard gesture trace")

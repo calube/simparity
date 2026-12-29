@@ -7,7 +7,7 @@ import UIKit
 struct CreateGestureApp: App {
     @State private var presenting = false
     @State private var saved = 0
-    private let navigationGesture = ProcessInfo.processInfo.arguments.contains("-navigation-gesture")
+    private let arguments = ProcessInfo.processInfo.arguments
 
     var body: some Scene {
         WindowGroup {
@@ -16,7 +16,10 @@ struct CreateGestureApp: App {
                 Text(String(saved)).accessibilityIdentifier("saved-count")
             }
             .sheet(isPresented: $presenting) {
-                CreateGestureForm(navigationGesture: navigationGesture) { saved += 1 }
+                CreateGestureForm(
+                    navigationGesture: arguments.contains("-navigation-gesture"),
+                    drag: arguments.contains("-drag-create")
+                ) { saved += 1 }
             }
         }
     }
@@ -26,10 +29,14 @@ private struct CreateGestureForm: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     let navigationGesture: Bool
+    let drag: Bool
     let save: () -> Void
     private let trace = Logger(subsystem: "org.simparity.tap-diagnostic", category: "create")
 
-    private var scope: String { navigationGesture ? "navigation" : "content" }
+    private var scope: String {
+        if drag { return "drag" }
+        return navigationGesture ? "navigation" : "content"
+    }
 
     var body: some View {
         if navigationGesture {
