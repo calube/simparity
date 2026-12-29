@@ -13,8 +13,12 @@ from . import apple, collect, external_apple as reference
 
 
 FIXTURES = collect.ROOT / "experiments/external/indiehabits"
-METHODS = ("testCreateWithContentGesture", "testCreateWithNavigationGesture", "testDragWithinCreate")
-SCOPES = ("content", "navigation", "drag")
+METHODS = (
+    "testCreateWithContentGesture",
+    "testCreateWithNavigationGesture",
+    "testCreateWithSimultaneousNavigationGesture",
+)
+SCOPES = ("content", "navigation", "simultaneous")
 SELECTORS = tuple(f"CountertopUITests/CreateGestureUITests/{method}" for method in METHODS)
 ASSERTION = "XCTAssertTrue failed - create.navigationButton"
 

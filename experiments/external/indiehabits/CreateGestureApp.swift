@@ -3,11 +3,21 @@ import OSLog
 import SwiftUI
 import UIKit
 
+private enum GestureScope: String {
+    case content
+    case navigation
+    case simultaneous
+}
+
 @main
 struct CreateGestureApp: App {
     @State private var presenting = false
     @State private var saved = 0
-    private let arguments = ProcessInfo.processInfo.arguments
+    private var gestureScope: GestureScope {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-simultaneous-navigation-gesture") { return .simultaneous }
+        return arguments.contains("-navigation-gesture") ? .navigation : .content
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -16,10 +26,7 @@ struct CreateGestureApp: App {
                 Text(String(saved)).accessibilityIdentifier("saved-count")
             }
             .sheet(isPresented: $presenting) {
-                CreateGestureForm(
-                    navigationGesture: arguments.contains("-navigation-gesture"),
-                    drag: arguments.contains("-drag-create")
-                ) { saved += 1 }
+                CreateGestureForm(scope: gestureScope) { saved += 1 }
             }
         }
     }
@@ -28,37 +35,34 @@ struct CreateGestureApp: App {
 private struct CreateGestureForm: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
-    let navigationGesture: Bool
-    let drag: Bool
+    let scope: GestureScope
     let save: () -> Void
     private let trace = Logger(subsystem: "org.simparity.tap-diagnostic", category: "create")
 
-    private var scope: String {
-        if drag { return "drag" }
-        return navigationGesture ? "navigation" : "content"
-    }
-
     var body: some View {
-        if navigationGesture {
-            navigation.gesture(keyboardDismissal)
-        } else {
+        switch scope {
+        case .content:
             navigation
+        case .navigation:
+            navigation.gesture(keyboardDismissal)
+        case .simultaneous:
+            navigation.simultaneousGesture(keyboardDismissal)
         }
     }
 
     private var navigation: some View {
         NavigationStack {
             Group {
-                if navigationGesture {
-                    fields
-                } else {
+                if scope == .content {
                     fields.gesture(keyboardDismissal)
+                } else {
+                    fields
                 }
             }
             .navigationBarTitle("Add Habit")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarItems(trailing: Button("Create") {
-                trace.notice("create.action scope=\(scope, privacy: .public)")
+                trace.notice("create.action scope=\(scope.rawValue, privacy: .public)")
                 save()
                 dismiss()
             }.disabled(title.isEmpty))
@@ -77,7 +81,7 @@ private struct CreateGestureForm: View {
 
     private var keyboardDismissal: some Gesture {
         TapGesture().onEnded {
-            trace.notice("create.dismiss scope=\(scope, privacy: .public)")
+            trace.notice("create.dismiss scope=\(scope.rawValue, privacy: .public)")
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
     }

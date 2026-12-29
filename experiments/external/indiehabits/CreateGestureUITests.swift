@@ -13,8 +13,8 @@ final class CreateGestureUITests: XCTestCase {
     }
 
     @MainActor
-    func testDragWithinCreate() throws {
-        try exerciseCreate(arguments: ["-navigation-gesture", "-drag-create"])
+    func testCreateWithSimultaneousNavigationGesture() throws {
+        try exerciseCreate(arguments: ["-simultaneous-navigation-gesture"])
     }
 
     @MainActor
@@ -47,15 +47,7 @@ final class CreateGestureUITests: XCTestCase {
         let create = app.buttons["Create"]
         guard create.waitForExistence(timeout: 3), create.isHittable, create.isEnabled
         else { throw SetupError.createUnavailable }
-        if arguments.contains("-drag-create") {
-            guard create.frame.width >= 40, viewport.contains(create.frame)
-            else { throw SetupError.createUnavailable }
-            let start = create.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
-            let end = create.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
-            start.press(forDuration: 0.12, thenDragTo: end)
-        } else {
-            create.press(forDuration: 0.12)
-        }
+        create.press(forDuration: 0.12)
         Thread.sleep(forTimeInterval: 1)
         let dismissed = app.navigationBars["Add Habit"].waitForNonExistence(timeout: 3)
         let saved = dismissed && app.staticTexts["saved-count"].label == "1"

@@ -9,25 +9,29 @@ from simparity import collect, diagnose_indiehabits_create as diagnostic
 
 class IndieHabitsCreateDiagnostic(unittest.TestCase):
     def test_replay_distinguishes_create_assertion_from_setup_failure(self):
-        control, navigation, drag = diagnostic.METHODS
-        results = {control: "pass", navigation: "fail", drag: "pass"}
+        control, navigation, simultaneous = diagnostic.METHODS
+        results = {control: "pass", navigation: "fail", simultaneous: "pass"}
         diagnostic.validate(results, {navigation: ["Test.swift:42: " + diagnostic.ASSERTION]})
         for invalid in ({navigation: ["Test.swift:20: keyboard did not appear"]}, {}):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 diagnostic.validate(results, invalid)
         with self.assertRaises(ValueError):
-            diagnostic.validate({control: "pass", navigation: "skip", drag: "pass"}, {})
+            diagnostic.validate({control: "pass", navigation: "skip", simultaneous: "pass"}, {})
         with self.assertRaisesRegex(ValueError, "Incomplete Create diagnostic inventory"):
             diagnostic.validate({control: "pass", navigation: "pass"}, {})
 
     def test_uses_disposable_source_and_keeps_evidence_outside_the_scored_loader(self):
         original = collect.ROOT / "Countertop/Countertop/CountertopApp.swift"
         scored = original.read_bytes()
-        control, navigation, drag = diagnostic.METHODS
+        control, navigation, simultaneous = diagnostic.METHODS
 
         def collect_sample(project, output, device, major, *, only_testing, capture_counter_trace):
             self.assertEqual((device, major), ("iPhone 15", 18))
             self.assertEqual(only_testing, diagnostic.SELECTORS)
+            self.assertIn(
+                "CountertopUITests/CreateGestureUITests/testCreateWithSimultaneousNavigationGesture",
+                only_testing,
+            )
             self.assertTrue(capture_counter_trace)
             self.assertEqual((project / "Countertop/CountertopApp.swift").read_bytes(),
                              (diagnostic.FIXTURES / "CreateGestureApp.swift").read_bytes())
@@ -42,8 +46,8 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
             (output / "counter-trace.log").write_text(
                 "create.dismiss scope=content\ncreate.action scope=content\n"
                 "create.dismiss scope=navigation\ncreate.action scope=navigation\n"
-                "create.dismiss scope=drag\ncreate.action scope=drag\n")
-            return {control: "pass", navigation: "pass", drag: "pass"}
+                "create.dismiss scope=simultaneous\ncreate.action scope=simultaneous\n")
+            return {control: "pass", navigation: "pass", simultaneous: "pass"}
 
         with TemporaryDirectory() as tmp, patch.object(diagnostic.platform, "system", return_value="Darwin"), \
                 patch.object(diagnostic.platform, "machine", return_value="x86_64"), \
@@ -53,7 +57,7 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
             report = diagnostic.run(output)
             self.assertEqual(set(report["samples"]), {"1", "2", "3"})
             self.assertTrue(report["complete"])
-            self.assertEqual(report["samples"]["1"]["gestures"]["drag"],
+            self.assertEqual(report["samples"]["1"]["gestures"]["simultaneous"],
                              {"dismissals": 1, "create_actions": 1})
             self.assertFalse(report["paired"])
             self.assertEqual(collect.read(output / "diagnostic.json"), report)
