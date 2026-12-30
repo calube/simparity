@@ -12,6 +12,31 @@ CANDIDATE = b"        .simultaneousGesture(TapGesture().onEnded{\n"
 
 
 class IndieHabitsAppGestureTests(unittest.TestCase):
+    def test_create_trace_keeps_the_original_gesture_and_operation_order(self):
+        form = (b'import SwiftUI\n'
+                b'                trailing: Button(isEditing ? "Done" : "Create") {\n'
+                b'                    onAdd()\n                    dismiss()\n'
+                + STOCK + b'            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)\n')
+        preferences = (b'import Foundation\n'
+                       b'        if let data = data(forKey: UserDefaults.habitsKey) {\n'
+                       b'            set(encodedData, forKey: UserDefaults.habitsKey)\n')
+        traced_form, traced_preferences = reference._trace_create(form, preferences)
+        self.assertIn(STOCK, traced_form)
+        self.assertNotIn(CANDIDATE, traced_form)
+        for original, traced in ((form, traced_form), (preferences, traced_preferences)):
+            self.assertEqual(
+                b"".join(line for line in traced.splitlines(keepends=True)
+                         if b"import OSLog" not in line and b"Logger(subsystem:" not in line),
+                original,
+            )
+        self.assertLess(traced_form.index(b'"create.action"'), traced_form.index(b'onAdd()'))
+        self.assertLess(traced_form.index(b'onAdd()'), traced_form.index(b'"create.on-add-returned"'))
+        write = traced_preferences.index(b'set(encodedData, forKey: UserDefaults.habitsKey)')
+        self.assertLess(traced_preferences.index(b'"create.preferences-set"'), write)
+        self.assertLess(write, traced_preferences.index(b'"create.preferences-set-returned"'))
+        with self.assertRaisesRegex(RuntimeError, "exactly one"):
+            reference._trace_create(form, preferences + preferences)
+
     def test_diagnostic_keeps_source_fixed_and_retains_later_trials(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -37,8 +62,9 @@ class IndieHabitsAppGestureTests(unittest.TestCase):
                 (product / "HabitTracker").write_bytes(b"native fixture")
                 return "built", 0, [], product
 
-            def collect_trial(product, output, work, trial):
+            def collect_trial(product, output, work, trial, *, trace_create):
                 targets.append(trial)
+                self.assertFalse(trace_create)
                 self.assertEqual(product.name, "HabitTracker.app")
                 self.assertEqual(work.name, f"trial-{trial}")
                 output.mkdir()

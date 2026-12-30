@@ -174,9 +174,15 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
     def test_incomplete_save_replay_preserves_completion_evidence_without_a_receipt(self):
         self._assert_two_device_run(RuntimeError("test stopped before the Save assertion"))
 
-    def _assert_two_device_run(self, save_error=None):
+    def test_opt_in_trace_survives_an_incomplete_journey_and_trace_timeout(self):
+        self._assert_two_device_run(RuntimeError("test stopped before the Save assertion"), trace_create=True)
+
+    def test_a_missing_trace_baseline_keeps_the_diagnostic_incomplete(self):
+        self._assert_two_device_run(trace_create=True)
+
+    def _assert_two_device_run(self, save_error=None, *, trace_create=False):
         devices = iter((DEVICE, OTHER))
-        installed, deleted, invocations, startup = [], [], [], []
+        installed, deleted, invocations, startup, test_lifecycle = [], [], [], [], []
 
         def invoke(args, **kwargs):
             command = args[2:3]
@@ -190,6 +196,7 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                 return SimpleNamespace(returncode=0)
             if command == ["delete"]:
                 deleted.append(args[3])
+                test_lifecycle.append(("delete", args[3]))
                 return None
             if args[1] == "xcresulttool":
                 if command == ["get"]:
@@ -207,10 +214,21 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
             if args[1] == "build-for-testing":
                 invocations.append((args[1], timeout))
             if args[1] == "test-without-building":
+                test_lifecycle.append(("test", args[args.index("-destination") + 1].rsplit("=", 1)[-1]))
                 invocations.append((args[1], next(arg for arg in args if str(arg).startswith("-only-testing:"))))
                 bundle = Path(args[-1])
                 bundle.mkdir()
                 (bundle / "Info.plist").touch()
+            if args[2:3] == ["spawn"]:
+                self.assertEqual(timeout, 30)
+                self.assertEqual(args[4:], ["log", "show", "--style", "compact", "--predicate",
+                                           'subsystem == "org.simparity.indiehabits-create"'])
+                test_lifecycle.append(("trace", args[3]))
+                if args[3] == OTHER:
+                    if save_error:
+                        raise RuntimeError("trace retrieval timed out")
+                else:
+                    path.write_text("create.preferences-load\n")
             return 0
 
         with TemporaryDirectory() as temporary:
@@ -222,12 +240,17 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                   patch.object(reference.reference, "_log", side_effect=record),
                   patch.object(reference, "_saved_title_diagnostic", return_value=diagnostic) as observe,
                   patch.object(reference, "replay", side_effect=[save_error or "pass", "pass"]) as replay):
-                if save_error is None:
+                if not trace_create and save_error is None:
                     receipt = reference.run(app, scratch / "proof", scratch, 2)
                 else:
                     with self.assertRaises(RuntimeError) as raised:
-                        reference.run(app, scratch / "proof", scratch, 2)
-                    self.assertIs(raised.exception, save_error)
+                        reference.run(app, scratch / "proof", scratch, 2, **(
+                            {"trace_create": True} if trace_create else {}
+                        ))
+                    if save_error is not None:
+                        self.assertIs(raised.exception, save_error)
+                    else:
+                        self.assertIn("missing a simulator launch baseline", str(raised.exception))
                     self.assertFalse((scratch / "proof/result.json").exists())
                     receipt = None
             if receipt is not None:
@@ -245,7 +268,17 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                 self.assertEqual(collect.read(path), diagnostic)
                 if receipt is not None:
                     self.assertEqual(receipt["sha256"][relative], overlay.sha(path))
+            if trace_create:
+                for journey, device in (("save", DEVICE), ("completion", OTHER)):
+                    folder = scratch / "proof" / journey
+                    baseline = journey == "save"
+                    exit_code = None if save_error and not baseline else 0
+                    self.assertEqual(collect.read(folder / "create-trace.json"),
+                                     {"device": device, "exit": exit_code, "baseline": baseline})
+                    self.assertTrue((folder / "create-trace.log").is_file())
             self.assertEqual(replay.call_count, 2)
+        stages = ("test", "trace", "delete") if trace_create else ("test", "delete")
+        self.assertEqual(test_lifecycle, [(step, device) for device in (DEVICE, OTHER) for step in stages])
         self.assertEqual(installed, [(DEVICE, app), (OTHER, app)])
         self.assertEqual(deleted, [DEVICE, OTHER])
         self.assertEqual(startup, [

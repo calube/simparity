@@ -106,7 +106,33 @@ def run(checkout: Path, output: Path, *, journey_trial: int | None = None) -> di
     return result
 
 
-def run_gesture_diagnostic(checkout: Path, output: Path) -> dict:
+def _trace_create(form: bytes, preferences: bytes) -> tuple[bytes, bytes]:
+    def insert_log(source: bytes, anchor: bytes, marker: str, *, before: bool = False) -> bytes:
+        if source.count(anchor) != 1:
+            raise RuntimeError(f"Expected exactly one IndieHabits trace point for {marker}")
+        indent = anchor[:len(anchor) - len(anchor.lstrip())]
+        subsystem = indiehabits_journeys_apple.CREATE_TRACE_SUBSYSTEM
+        line = indent + f'Logger(subsystem: "{subsystem}", category: "create").notice("{marker}")\n'.encode()
+        return source.replace(anchor, line + anchor if before else anchor + line, 1)
+
+    if (form.count(b"import SwiftUI\n") != 1 or preferences.count(b"import Foundation\n") != 1
+            or form.count(b"        .gesture(TapGesture().onEnded{\n") != 1):
+        raise RuntimeError("Expected exactly one original IndieHabits gesture and set of imports")
+    form = form.replace(b"import SwiftUI\n", b"import SwiftUI\nimport OSLog\n", 1)
+    form = insert_log(form, b"                    onAdd()\n", "create.action", before=True)
+    form = insert_log(form, b"                    dismiss()\n", "create.on-add-returned", before=True)
+    form = insert_log(form, b"            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), "
+                           b"to: nil, from: nil, for: nil)\n", "create.keyboard-dismiss", before=True)
+    preferences = preferences.replace(b"import Foundation\n", b"import Foundation\nimport OSLog\n", 1)
+    preferences = insert_log(preferences, b"        if let data = data(forKey: UserDefaults.habitsKey) {\n",
+                             "create.preferences-load", before=True)
+    set_habits = b"            set(encodedData, forKey: UserDefaults.habitsKey)\n"
+    preferences = insert_log(preferences, set_habits, "create.preferences-set", before=True)
+    preferences = insert_log(preferences, set_habits, "create.preferences-set-returned")
+    return form, preferences
+
+
+def run_gesture_diagnostic(checkout: Path, output: Path, *, trace_create: bool = False) -> dict:
     checkout, output = checkout.resolve(), output.resolve()
     if output.is_relative_to(checkout):
         raise RuntimeError("IndieHabits evidence must be outside the source checkout")
@@ -115,6 +141,8 @@ def run_gesture_diagnostic(checkout: Path, output: Path) -> dict:
     ledger = output / "diagnostic.json"
     report = {"kind": "indiehabits-app-gesture-diagnostic", "paired": False, "complete": False,
               "source": PIN["revision"], "source_sha256": identity[0], "samples": {}}
+    if trace_create:
+        report["kind"] = "indiehabits-original-create-trace"
     collect.write(ledger, report)
     inventory = PIN["build_output"]
     with tempfile.TemporaryDirectory(prefix="simparity-indiehabits-gesture-") as scratch:
@@ -126,10 +154,19 @@ def run_gesture_diagnostic(checkout: Path, output: Path) -> dict:
         form = Path("HabitTracker/views/AddHabitView.swift")
         path = source / form
         before = path.read_bytes()
-        original = b"        .gesture(TapGesture().onEnded{\n"
-        if before.count(original) != 1:
-            raise RuntimeError("Expected exactly one IndieHabits navigation dismissal gesture")
-        modified = before.replace(original, b"        .simultaneousGesture(TapGesture().onEnded{\n")
+        if trace_create:
+            preferences = Path("HabitTracker/Habit.swift")
+            original_preferences = (source / preferences).read_bytes()
+            modified, traced_preferences = _trace_create(before, original_preferences)
+            (source / preferences).write_bytes(traced_preferences)
+            report["traced_preferences"] = {"path": preferences.as_posix(),
+                                            "before_sha256": collect.digest(original_preferences),
+                                            "after_sha256": collect.digest(traced_preferences)}
+        else:
+            original = b"        .gesture(TapGesture().onEnded{\n"
+            if before.count(original) != 1:
+                raise RuntimeError("Expected exactly one IndieHabits navigation dismissal gesture")
+            modified = before.replace(original, b"        .simultaneousGesture(TapGesture().onEnded{\n")
         path.write_bytes(modified)
         patched = external.source_inventory(source, inventory)
 
@@ -151,7 +188,7 @@ def run_gesture_diagnostic(checkout: Path, output: Path) -> dict:
             folder, trial_work = output / str(trial), work / f"trial-{trial}"
             trial_work.mkdir()
             try:
-                indiehabits_journeys_apple.run(product, folder, trial_work, trial)
+                indiehabits_journeys_apple.run(product, folder, trial_work, trial, trace_create=trace_create)
             except RuntimeError as error:
                 message = str(error).replace(str(work), "<work>").replace(str(output), "<output>")
                 print(f"Incomplete IndieHabits gesture trial {trial}: {message[:320]}", file=sys.stderr)
@@ -178,10 +215,11 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--journey-trial", type=int, choices=(1, 2, 3))
     mode.add_argument("--gesture-diagnostic", action="store_true")
+    mode.add_argument("--create-trace-diagnostic", action="store_true")
     args = parser.parse_args()
     try:
-        if args.gesture_diagnostic:
-            result = run_gesture_diagnostic(args.checkout, args.out)
+        if args.gesture_diagnostic or args.create_trace_diagnostic:
+            result = run_gesture_diagnostic(args.checkout, args.out, trace_create=args.create_trace_diagnostic)
             return 0 if result["complete"] else 2
         result = run(args.checkout, args.out, journey_trial=args.journey_trial)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as error:

@@ -23,6 +23,7 @@ LAUNCHES = {"save": 2, "completion": 3}
 SUITE = "IndieHabitsUITests"
 BUNDLE = "IndieHabits.xcresult"
 BUNDLE_ID = "com.saikatkumardey.indiehabits"
+CREATE_TRACE_SUBSYSTEM = "org.simparity.indiehabits-create"
 APP_ACTION = re.compile(
     rf"^ +t = +\d+\.\d+s +(Open|Launch|Terminate) {re.escape(BUNDLE_ID)}(?::\d+)?$",
     re.MULTILINE,
@@ -166,7 +167,22 @@ def replay(archive: Path, journey: str, device: str, runtime: dict, exit_code: i
     return outcomes[method]
 
 
-def run(product: Path, output: Path, work: Path, trial: int) -> dict:
+def _capture_create_trace(simctl: list[str], device: str, folder: Path) -> bool:
+    path = folder / "create-trace.log"
+    code = None
+    baseline = False
+    with suppress(OSError, RuntimeError):
+        code = reference._log([
+            *simctl, "spawn", device, "log", "show", "--style", "compact",
+            "--predicate", f'subsystem == "{CREATE_TRACE_SUBSYSTEM}"',
+        ], path, 30)
+        baseline = code == 0 and b"create.preferences-load" in path.read_bytes()
+    with suppress(OSError):
+        collect.write(folder / "create-trace.json", {"device": device, "exit": code, "baseline": baseline})
+    return baseline
+
+
+def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bool = False) -> dict:
     """Collect an unpaired Apple trial for an already verified application build."""
     output.mkdir()
     host = work / "host"
@@ -179,6 +195,7 @@ def run(product: Path, output: Path, work: Path, trial: int) -> dict:
     )
     outcomes = {}
     replay_error = None
+    traced_journeys = set()
     compiled = False
     for journey, method in METHODS.items():
         folder = output / journey
@@ -236,10 +253,14 @@ def run(product: Path, output: Path, work: Path, trial: int) -> dict:
                     raise RuntimeError("IndieHabits test host exhausted the XCTest budget")
                 compiled = True
             bundle = folder / BUNDLE
-            code = reference._log([
-                "xcodebuild", "test-without-building", *command,
-                f"-only-testing:CountertopUITests/{SUITE}/{method}", "-resultBundlePath", bundle,
-            ], folder / "xcodebuild.log", remaining)
+            try:
+                code = reference._log([
+                    "xcodebuild", "test-without-building", *command,
+                    f"-only-testing:CountertopUITests/{SUITE}/{method}", "-resultBundlePath", bundle,
+                ], folder / "xcodebuild.log", remaining)
+            finally:
+                if trace_create and _capture_create_trace(simctl, device, folder):
+                    traced_journeys.add(journey)
             if code not in (0, 65) or not (bundle / "Info.plist").is_file():
                 raise RuntimeError(f"No usable IndieHabits XCResult (xcodebuild exit {code})")
             (folder / "tests.json").write_text(apple._invoke([
@@ -262,6 +283,8 @@ def run(product: Path, output: Path, work: Path, trial: int) -> dict:
             apple._invoke([*simctl, "delete", device])
     if replay_error is not None:
         raise replay_error
+    if trace_create and traced_journeys != set(METHODS):
+        raise RuntimeError("IndieHabits Create trace is missing a simulator launch baseline")
     if len({outcome["device"] for outcome in outcomes.values()}) != len(METHODS):
         raise RuntimeError("Reused IndieHabits simulator")
     receipt = {
