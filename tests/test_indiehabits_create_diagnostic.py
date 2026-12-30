@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -24,7 +25,11 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
         self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", job)
         self.assertIn("python3 -m simparity.diagnose_indiehabits_create", job)
         self.assertIn("if: always()", job)
-        self.assertIn("name: indiehabits-reduced-apple", job)
+        self.assertIn("fail-fast: false", job)
+        self.assertIn("max-parallel: 1", job)
+        self.assertIn("trial: [1, 2, 3]", job)
+        self.assertIn('--trial "$TRIAL"', job)
+        self.assertIn("name: indiehabits-reduced-apple-${{ matrix.trial }}", job)
         self.assertNotIn("indiehabits-reduced-apple", workflow.split("\n  compare-indiehabits:\n", 1)[1])
 
     def test_replay_distinguishes_create_assertion_from_setup_failure(self):
@@ -82,4 +87,32 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
             self.assertEqual(collect.read(output / "diagnostic.json"), report)
             with self.assertRaises(FileNotFoundError):
                 collect.load(output, "apple")
+
+            single = Path(tmp) / "single"
+            split = diagnostic.run(single, trial=3)
+            self.assertEqual(split["kind"], "indiehabits-create-gesture-trial")
+            self.assertTrue(split["complete"])
+            self.assertFalse(split["paired"])
+            self.assertEqual(set(split["samples"]), {"3"})
+            self.assertEqual(split["fixture"], report["fixture"])
+            self.assertEqual(split["samples"]["3"]["results"], report["samples"]["3"]["results"])
+            self.assertEqual(sorted(p.name for p in single.iterdir()), ["3", "diagnostic.json"])
         self.assertEqual(original.read_bytes(), scored)
+
+    def test_single_trial_timeout_leaves_incomplete_receipt(self):
+        failure = RuntimeError("XCTest collection timed out")
+        failure.__cause__ = subprocess.TimeoutExpired("xcodebuild", 900)
+        with TemporaryDirectory() as tmp, patch.object(diagnostic.platform, "system", return_value="Darwin"), \
+                patch.object(diagnostic.platform, "machine", return_value="x86_64"), \
+                patch.object(diagnostic.apple, "run", side_effect=failure) as collect_sample:
+            output = Path(tmp) / "evidence"
+            with patch.object(diagnostic.sys, "argv",
+                              ["diagnostic", "--out", str(output), "--trial", "2"]):
+                self.assertEqual(diagnostic.main(), 2)
+            collect_sample.assert_called_once()
+            self.assertEqual(collect_sample.call_args.args[1], output / "2")
+            receipt = collect.read(output / "diagnostic.json")
+            self.assertEqual(receipt["kind"], "indiehabits-create-gesture-trial")
+            self.assertEqual(receipt["trial"], 2)
+            self.assertEqual(receipt["samples"], {})
+            self.assertFalse(receipt["complete"])

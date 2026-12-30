@@ -19,6 +19,7 @@ METHODS = (
     "testCreateWithSimultaneousNavigationGesture",
 )
 SCOPES = ("content", "navigation", "simultaneous")
+TRIALS = (1, 2, 3)
 SELECTORS = tuple(f"CountertopUITests/CreateGestureUITests/{method}" for method in METHODS)
 ASSERTION = "XCTAssertTrue failed - create.navigationButton"
 
@@ -44,9 +45,11 @@ def validate(results: dict, failures: dict) -> None:
                         "Create diagnostic stopped before its button assertion")
 
 
-def run(out: Path) -> dict:
+def run(out: Path, *, trial: int | None = None) -> dict:
     collect.require(platform.system() == "Darwin" and platform.machine() == reference.REFERENCE_ARCHITECTURE,
                     "Create diagnostic requires the pinned native reference architecture")
+    collect.require(trial is None or trial in TRIALS, "Unexpected Create diagnostic trial")
+    trials = TRIALS if trial is None else (trial,)
     out.mkdir(parents=True, exist_ok=False)
     version, build = reference.REFERENCE_RUNTIME
     xcode, xcode_build = reference.REFERENCE_XCODE
@@ -54,14 +57,16 @@ def run(out: Path) -> dict:
                "xcode_version": xcode, "xcode_build": xcode_build, "architecture": reference.REFERENCE_ARCHITECTURE}
     report = {"kind": "indiehabits-create-gesture-diagnostic", "paired": False, "complete": False,
               "profile": profile, "samples": {}}
+    if trial is not None:
+        report.update(kind="indiehabits-create-gesture-trial", trial=trial)
     ledger = out / "diagnostic.json"
     devices = set()
     with TemporaryDirectory(prefix="simparity-create-") as scratch:
         project = Path(scratch) / "Countertop"
         report["fixture"] = prepare(project)
         collect.write(ledger, report)
-        for trial in (1, 2, 3):
-            folder = out / str(trial)
+        for trial_number in trials:
+            folder = out / str(trial_number)
             observed = apple.run(project, folder, reference.DEVICE, 18, only_testing=SELECTORS,
                                  capture_counter_trace=True)
             meta = collect.read(folder / "apple.json")
@@ -78,7 +83,7 @@ def run(out: Path) -> dict:
                 actions = trace.count(f"create.action scope={scope}".encode())
                 collect.require(dismissals >= 1, "Missing Create diagnostic keyboard gesture trace")
                 traces[scope] = {"dismissals": dismissals, "create_actions": actions}
-            report["samples"][str(trial)] = {
+            report["samples"][str(trial_number)] = {
                 "results": observed,
                 "gestures": traces,
                 "files": {**collect.raw_hashes(folder, "apple"), "counter-trace.log": collect.digest(trace)},
@@ -93,9 +98,10 @@ def run(out: Path) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--trial", type=int, choices=TRIALS)
     args = parser.parse_args()
     try:
-        run(args.out)
+        run(args.out, trial=args.trial)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"Incomplete Create diagnostic: {error}", file=sys.stderr)
         return 2

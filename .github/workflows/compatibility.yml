@@ -617,13 +617,18 @@ jobs:
           retention-days: 14
 
   indiehabits-reduced-apple:
-    name: Collect the reduced Create gesture fixture on Apple
+    name: Collect the reduced Create gesture fixture on Apple, trial ${{ matrix.trial }}
     needs: harness
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'codex/simparity-indiehabits-native-smoke' &&
       github.event.pull_request.draft
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        trial: [1, 2, 3]
     runs-on: macos-15-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -635,14 +640,16 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Collect three unscored repetitions on fresh simulators
+      - name: Collect one unscored repetition on a fresh simulator
+        env:
+          TRIAL: ${{ matrix.trial }}
         run: |
-          python3 -m simparity.diagnose_indiehabits_create \
+          python3 -m simparity.diagnose_indiehabits_create --trial "$TRIAL" \
             --out runs/external/indiehabits-reduced-apple
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: indiehabits-reduced-apple
+          name: indiehabits-reduced-apple-${{ matrix.trial }}
           path: runs/external/indiehabits-reduced-apple
           if-no-files-found: error
           retention-days: 14
