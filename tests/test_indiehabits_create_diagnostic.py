@@ -8,6 +8,25 @@ from simparity import collect, diagnose_indiehabits_create as diagnostic
 
 
 class IndieHabitsCreateDiagnostic(unittest.TestCase):
+    def test_workflow_collects_the_reduced_apple_probe_only_on_the_draft(self):
+        workflow = (collect.ROOT / ".github/workflows/compatibility.yml").read_text()
+        _, header, remainder = workflow.partition("\n  indiehabits-reduced-apple:\n")
+        self.assertTrue(header, "The reduced fixture needs its own Apple collection")
+        job, _, _ = remainder.partition("\n  indiehabits-linux-journeys:\n")
+        for condition in (
+            "github.event_name == 'pull_request'",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "github.head_ref == 'codex/simparity-indiehabits-native-smoke'",
+            "github.event.pull_request.draft",
+        ):
+            self.assertIn(condition, job)
+        self.assertIn("runs-on: macos-15-intel", job)
+        self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", job)
+        self.assertIn("python3 -m simparity.diagnose_indiehabits_create", job)
+        self.assertIn("if: always()", job)
+        self.assertIn("name: indiehabits-reduced-apple", job)
+        self.assertNotIn("indiehabits-reduced-apple", workflow.split("\n  compare-indiehabits:\n", 1)[1])
+
     def test_replay_distinguishes_create_assertion_from_setup_failure(self):
         control, navigation, simultaneous = diagnostic.METHODS
         results = {control: "pass", navigation: "fail", simultaneous: "pass"}
