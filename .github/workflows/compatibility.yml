@@ -676,6 +676,27 @@ jobs:
           path: runs/external/IndieHabits-sdk/*.log
           if-no-files-found: warn
           retention-days: 14
+      - name: Collect unscored Linux Create gesture observations
+        id: linux-create
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'codex/simparity-indiehabits-native-smoke' &&
+          github.event.pull_request.draft
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          python3 -m simparity.diagnose_indiehabits_create_linux \
+            --runtime runs/external/IndieHabits-sdk/runtime --tools .tools \
+            --out runs/external/indiehabits-linux-create-diagnostic
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.linux-create.outcome == 'success' || steps.linux-create.outcome == 'failure'
+        continue-on-error: true
+        with:
+          name: indiehabits-linux-create-diagnostic
+          path: runs/external/indiehabits-linux-create-diagnostic
+          if-no-files-found: error
+          retention-days: 14
 
   compare-indiehabits:
     name: Compare the fixed IndieHabits journeys

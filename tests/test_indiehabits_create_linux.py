@@ -1,0 +1,108 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+
+from simparity import collect, diagnose_indiehabits_create_linux as candidate
+
+
+class CreateGestureLinuxReplayTests(unittest.TestCase):
+    def report(self, folder, failure=None, *, action_count=1, method="testCreateWithNavigationGesture", scope="navigation"):
+        count = str(int(failure is not None))
+        attrs = {"tests": "1", "failures": count, "skipped": "0"}
+        root = ET.Element("testsuites", {"name": "CountertopUITests.xctest", **attrs})
+        group = ET.SubElement(root, "testsuite", {"name": "CreateGestureUITests", **attrs})
+        case = ET.SubElement(group, "testcase", {
+            "classname": "CountertopUITests.CreateGestureUITests",
+            "name": method,
+        })
+        if failure is not None:
+            ET.SubElement(case, "failure", {"message": failure})
+        ET.ElementTree(root).write(folder / "xctest.xml")
+        case = f"Test Case '-[CountertopUITests.CreateGestureUITests {method}]'"
+        verdict = "failed" if failure is not None else "passed"
+        (folder / "xctest.log").write_text(
+            f"{case} started.\ncreate.dismiss scope={scope}\n"
+            + f"create.action scope={scope}\n" * action_count
+            + f"{case} {verdict} (1.0 seconds).\n"
+        )
+
+    def test_replay_distinguishes_button_miss_from_incomplete_collection(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            method = "testCreateWithNavigationGesture"
+            self.report(folder)
+            self.assertEqual(candidate.replay(folder, method, "navigation", 0),
+                             {"result": "pass", "dismissals": 1, "create_actions": 1})
+            self.report(folder, "XCTAssertTrue failed - create.navigationButton", action_count=0)
+            self.assertEqual(candidate.replay(folder, method, "navigation", 1),
+                             {"result": "fail", "dismissals": 1, "create_actions": 0})
+            self.report(folder, "failed: caught error: previewUnavailable", action_count=0)
+            with self.assertRaisesRegex(ValueError, "button assertion"):
+                candidate.replay(folder, method, "navigation", 1)
+            self.report(folder, action_count=2)
+            with self.assertRaisesRegex(ValueError, "trace"):
+                candidate.replay(folder, method, "navigation", 0)
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                candidate.replay(folder, "testCreateWithContentGesture", "content", 0)
+
+    def test_rejects_callback_outside_the_selected_test(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            method = "testCreateWithNavigationGesture"
+            self.report(folder)
+            log = folder / "xctest.log"
+            action = "create.action scope=navigation\n"
+            log.write_text(action + log.read_text().replace(action, ""))
+            with self.assertRaisesRegex(ValueError, "outside the named XCTest"):
+                candidate.replay(folder, method, "navigation", 0)
+
+    def test_runs_only_fixed_cases_in_fresh_containers_and_preserves_incomplete_arm(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            runtime = root / "runtime"
+            runtime.mkdir()
+            (root / "build.json").write_text("{}")
+            output = root / "evidence"
+            builds, runs, states = [], [], set()
+
+            def fake_run(command, folder, environment, log, timeout):
+                if command[1] == "build":
+                    self.assertEqual(timeout, 180)
+                    target = command[command.index("-target") + 1]
+                    suffix = ".app" if target == "Countertop" else ".xctest"
+                    (Path(command[-1]) / (target + suffix)).mkdir(parents=True)
+                    builds.append(target)
+                    return 0
+                self.assertEqual(timeout, 140)
+                name = environment["ISIM_XCTEST_ONLY"].rsplit("/", 1)[-1]
+                self.assertTrue(Path(environment["ISIM_XCUI_TARGET_APP"]).is_dir())
+                self.assertTrue(Path(environment["ISIM_DATA"]).is_dir())
+                state = Path(environment["ISIM_DATA"])
+                self.assertNotIn(state, states)
+                states.add(state)
+                ordinal = len(runs)
+                runs.append(name)
+                failed = ordinal == 1
+                self.report(folder, "before assertion" if failed else None,
+                            method=name, scope=folder.name)
+                return int(failed)
+
+            with (patch.object(candidate.platform, "machine", return_value="x86_64"),
+                  patch.object(candidate.platform, "system", return_value="Linux"),
+                  patch.object(candidate.linux, "_environment", return_value=({}, {"device": "iphone15"})),
+                  patch.object(candidate.linux, "_check_build"),
+                  patch.object(candidate.linux, "_run", side_effect=fake_run),
+                  patch.object(candidate.overlay, "sha", return_value="consistent")):
+                result = candidate.run(runtime, root / "tools", output)
+
+            self.assertEqual(builds, ["Countertop", "CountertopUITests"] * 3)
+            self.assertEqual(runs, list(candidate.fixture.METHODS) * 3)
+            self.assertEqual(len(states), 9)
+            self.assertFalse(result["complete"])
+            self.assertFalse(result["paired"])
+            self.assertEqual(result["samples"]["1"]["navigation"], {"result": "incomplete"})
+            self.assertEqual(result["samples"]["3"]["navigation"]["result"], "pass")
+            self.assertEqual(result, collect.read(output / "diagnostic.json"))
+            self.assertFalse((output / "result.json").exists())
