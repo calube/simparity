@@ -3,11 +3,13 @@
 from contextlib import closing, suppress
 import json
 import math
+import os
 from pathlib import Path
 import plistlib
 import re
 import shutil
 import sqlite3
+import stat
 import tempfile
 import time
 from uuid import UUID, uuid4
@@ -81,6 +83,43 @@ def _registered_executable_matches(path: str, product: Path, device: str) -> boo
         return overlay.sha(installed) == overlay.sha(product / executable)
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, plistlib.InvalidFileException):
         return None
+
+
+def _installer_diagnostic(device: str, product: Path) -> dict:
+    logs = Path.home().resolve() / "Library/Logs/CoreSimulator" / device / "MobileInstallation"
+    bundle = re.compile(rf"(?<![\w.-]){re.escape(BUNDLE_ID)}(?![\w.-])")
+    stages = (
+        ("Installing <MIInstallableBundle ID=", "installing"),
+        ("Added pending LS operation <MILaunchServicesRegisterOperation:", "registration_queued"),
+        ("Install Successful for (", "completed"),
+        ("Removing operation after LS save: <MILaunchServicesRegisterOperation:", "registration_committed"),
+        ("<err>", "error"),
+    )
+    events = []
+    readable = truncated = False
+    if logs.resolve() == logs:
+        for name in ("mobile_installation.log.1", "mobile_installation.log.0"):
+            try:
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                with os.fdopen(os.open(logs / name, flags), "rb") as stream:
+                    info = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(info.st_mode):
+                        continue
+                    limit = 256 * 1024
+                    start = max(0, info.st_size - limit)
+                    stream.seek(start)
+                    lines = stream.read(limit).decode(errors="replace").splitlines()
+                readable = True
+            except OSError:
+                continue
+            truncated |= bool(start)
+            for line in lines[1 if start else 0:]:
+                if "Install of " in line and f'/{product.name}"' in line:
+                    events.append("requested")
+                elif bundle.search(line):
+                    events.extend(stage for marker, stage in stages if marker in line)
+    status = "observed" if events else "no_matching_entries" if readable else "unavailable"
+    return {"device": device, "status": status, "truncated": truncated or len(events) > 32, "events": events[-32:]}
 
 
 def _native_actions(bundle: Path, bundle_id: str) -> list[str]:
@@ -237,6 +276,8 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
                             capture.read(4096), product, device,
                         )
                 collect.write(folder / "install-registration.json", registration)
+                with suppress(OSError, RuntimeError):
+                    collect.write(folder / "install-stages.json", _installer_diagnostic(device, product))
                 raise
             command = [
                 "-project", host / "Countertop.xcodeproj", "-scheme", "Countertop",

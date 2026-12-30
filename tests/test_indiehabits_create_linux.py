@@ -68,9 +68,12 @@ class CreateGestureLinuxReplayTests(unittest.TestCase):
         dismiss = "[org.simparity.tap-diagnostic:create] create.dismiss scope=navigation"
         create = "[org.simparity.tap-diagnostic:create] create.action scope=navigation"
 
-        def render(after_dismissal):
+        shown = "isim: keyboard shown (English (US))"
+        hidden = "isim: keyboard hidden"
+
+        def render(after_dismissal, *, during_focus=(), before_press=(dismiss, hidden)):
             return f"{case} started.\n" + "".join(prefix + item + "\n" for item in (
-                begin, admitted, end, dismiss, *after_dismissal, create
+                shown, *during_focus, begin, admitted, end, *before_press, *after_dismissal, create
             )) + f"{case} passed (1.0 seconds).\n"
 
         self.assertEqual(candidate.replay_routing(render([begin, excluded, end]), "navigation"), {
@@ -78,12 +81,38 @@ class CreateGestureLinuxReplayTests(unittest.TestCase):
             "admitted": [], "excluded": [{"view": "UIView", "tap": "UITapGestureRecognizer", "above_control": True}],
             "admitted_recognizers": 1,
         })
+        simultaneous = render([begin, admitted, end, dismiss],
+                              during_focus=(dismiss, hidden, shown)).replace("scope=navigation", "scope=simultaneous")
+        routed = candidate.replay_routing(simultaneous, "simultaneous")
+        self.assertEqual(routed["excluded"], [])
+        self.assertEqual(routed["admitted"], [{"view": "UIView", "tap": "UITapGestureRecognizer", "above_control": True}])
+        overridden = admitted.replace("admitted", "overridden", 1)
+        route = candidate.replay_routing(render([begin, overridden, admitted, end, dismiss]), "navigation")
+        self.assertEqual(route["overridden"], route["admitted"])
+        for before_press in ((dismiss,), (hidden,), (dismiss, hidden, shown)):
+            with self.subTest(before_press=before_press), self.assertRaisesRegex(ValueError, "routing trace"):
+                candidate.replay_routing(render([begin, excluded, end], before_press=before_press), "navigation")
         for invalid in ([begin, excluded], [begin, excluded, end, begin, end], [begin, excluded, end.replace("=1", "=0") + "\n" + end]):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "routing trace"):
                 candidate.replay_routing(render(invalid), "navigation")
-        with self.assertRaisesRegex(ValueError, "routing trace"):
-            candidate.replay_routing(render([begin, excluded, end]).replace(
-                prefix + excluded, prefix.replace("8304", "8305") + excluded), "navigation")
+        for marker in (shown, hidden, excluded, create):
+            with self.subTest(marker=marker), self.assertRaisesRegex(ValueError, "routing trace"):
+                candidate.replay_routing(render([begin, excluded, end]).replace(
+                    prefix + marker, prefix.replace("8304", "8305") + marker), "navigation")
+
+    def test_admission_experiment_requires_the_expected_target_and_controls(self):
+        recognizer = {"view": "SwiftUI._SUIGestureView", "tap": "UITapGestureRecognizer", "above_control": True}
+        route = {"hit": "SwiftUI._SUIControl", "control": "SwiftUI._SUIControl", "point": [350.5, 91.0],
+                 "admitted": [recognizer], "excluded": [], "overridden": [recognizer]}
+        candidate.validate_admission(route, "navigation")
+        candidate.validate_admission(dict(route, overridden=[]), "simultaneous")
+        candidate.validate_admission(dict(route, admitted=[], overridden=[]), "content")
+        for scope, changes in (("navigation", {"overridden": []}), ("navigation", {"admitted": []}),
+                               ("navigation", {"point": [196.5, 304.5]}), ("navigation", {"control": "none"}),
+                               ("navigation", {"excluded": [recognizer]}), ("simultaneous", {}),
+                               ("content", {"overridden": []})):
+            with self.subTest(scope=scope, changes=changes), self.assertRaisesRegex(ValueError, "admission"):
+                candidate.validate_admission(dict(route, **changes), scope)
 
     def test_incomplete_read_keeps_add_evidence_without_scoring_it(self):
         with TemporaryDirectory() as temp:

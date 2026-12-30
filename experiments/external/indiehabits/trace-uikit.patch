@@ -1,5 +1,5 @@
 diff --git a/isim/frameworks/UIKit/UIApplication.m b/isim/frameworks/UIKit/UIApplication.m
-index d0468aa..40742ed 100644
+index d0468aabfd04d3aa67eee3ae4d6d8e412d01292b..c1a3056accc9efe25a03319c1a08d8ad47b63b63 100644
 --- a/isim/frameworks/UIKit/UIApplication.m
 +++ b/isim/frameworks/UIKit/UIApplication.m
 @@ -1127,6 +1127,8 @@ static void handle_touch(const struct isim_event *ev) {
@@ -11,21 +11,26 @@ index d0468aa..40742ed 100644
          BOOL aboveControl = NO;
          /* like UIScrollView.touchesShouldCancel(in:): dragging a control that tracks drags (a slider, a color spectrum, a
             custom control overriding continueTracking) does not scroll its scroll view; buttons still scroll lists */
-@@ -1134,7 +1136,12 @@ static void handle_touch(const struct isim_event *ev) {
+@@ -1134,7 +1136,17 @@ static void handle_touch(const struct isim_event *ev) {
                             [UIControl instanceMethodForSelector:@selector(continueTrackingWithTouch:withEvent:)]);
          for (UIView *v = hit; v; v = v.superview) {
              for (UIGestureRecognizer *g in v.gestureRecognizers) {
 -                if (!g.enabled || (aboveControl && [g isKindOfClass:[UITapGestureRecognizer class]] && !g._isim_takesControlTaps)) continue;
 +                if (!g.enabled) continue;
 +                if (aboveControl && [g isKindOfClass:[UITapGestureRecognizer class]] && !g._isim_takesControlTaps) {
-+                    NSLog(@"simparity.touch excluded view=%@ tap=%@ above_control=1",
++                    // Restrict the experiment to the reduced fixture's observed Create button press.
++                    BOOL diagnosticCreate = hit == control && fabs(p.x - 350.5) < 0.05 && fabs(p.y - 91.0) < 0.05
++                        && [NSStringFromClass(hit.class) isEqualToString:@"SwiftUI._SUIControl"]
++                        && [NSStringFromClass(v.class) isEqualToString:@"SwiftUI._SUIGestureView"];
++                    NSLog(@"simparity.touch %@ view=%@ tap=%@ above_control=1",
++                          diagnosticCreate ? @"overridden" : @"excluded",
 +                          NSStringFromClass(v.class), NSStringFromClass(g.class));
-+                    continue;
++                    if (!diagnosticCreate) continue;
 +                }
                  if ([v isKindOfClass:[UIScrollView class]] && g == ((UIScrollView *)v).panGestureRecognizer) {
                      if (!isim_ui_scroll_may_take((UIScrollView *)v, hit, !(aboveControl && dragControl))) continue;   /* touchesShouldCancelInContentView: */
                  } else if (aboveControl && dragControl && [g isKindOfClass:[UIPanGestureRecognizer class]]) continue;
-@@ -1143,9 +1150,14 @@ static void handle_touch(const struct isim_event *ev) {
+@@ -1143,9 +1155,14 @@ static void handle_touch(const struct isim_event *ev) {
                  if ([gd respondsToSelector:@selector(gestureRecognizer:shouldReceiveTouch:)] && ![gd gestureRecognizer:g shouldReceiveTouch:cur_touch]) continue;
                  [g _isim_beginTouchSequence];         /* forget touches of an earlier sequence it was dropped from */
                  [cur_gestures addObject:g];

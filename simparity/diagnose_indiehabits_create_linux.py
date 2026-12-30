@@ -19,9 +19,10 @@ TRACE = re.compile(r"\bcreate\.(action|dismiss) scope=(content|navigation|simult
 ADD_TRACE = re.compile(r"\[org\.simparity\.tap-diagnostic:create\] create\.add$", re.MULTILINE)
 FIELD_FAILURE = re.compile(r"^create\.setup field_exists=(true|false) field_hittable=false$", re.MULTILINE)
 PROCESS = r"^.*?\bCountertop\[(\d+):[\da-fA-F]+\] "
+KEYBOARD = re.compile(PROCESS + r"isim: keyboard (shown \([^\n]+\)|hidden)$", re.MULTILINE)
 ROUTING = re.compile(PROCESS + r"simparity\.touch (.+)$", re.MULTILINE)
 ROUTING_BEGIN = re.compile(r"begin x=(-?[0-9.]+) y=(-?[0-9.]+) hit=(\S+) control=(\S+)")
-ROUTING_TAP = re.compile(r"(admitted|excluded) view=(\S+) tap=(\S+) above_control=([01])")
+ROUTING_TAP = re.compile(r"(admitted|excluded|overridden) view=(\S+) tap=(\S+) above_control=([01])")
 ROUTING_END = re.compile(r"end admitted_recognizers=(\d+)")
 
 
@@ -90,14 +91,25 @@ def replay_routing(log: str, scope: str) -> dict:
     collect.require(len(cases) == 2, message)
     start, finish = cases
     body = log[start.end():finish.start()]
-    dismiss = re.search(PROCESS + rf".*\bcreate\.dismiss scope={re.escape(scope)}$", body, re.MULTILINE)
-    collect.require(dismiss is not None, message)
-    after_dismissal = body[dismiss.end():]
-    action = next((event for event in TRACE.finditer(after_dismissal) if event[1] == "action"), None)
-    press = after_dismissal[:action.start()] if action else after_dismissal
+    action = next((event for event in TRACE.finditer(body) if event[1] == "action"), None)
+    if action:
+        action_line = body[body.rfind("\n", 0, action.start()) + 1:action.end()]
+        action_process = re.fullmatch(PROCESS + r".*\bcreate\.action scope=" + re.escape(scope), action_line)
+        collect.require(action_process is not None, message)
+        body = body[:action.start()]
+    keyboard = list(KEYBOARD.finditer(body))
+    collect.require(len(keyboard) >= 2, message)
+    shown, hidden = keyboard[-2:]
+    pid = hidden[1]
+    collect.require(shown[2].startswith("shown ") and hidden[2] == "hidden" and shown[1] == pid
+                    and (not action or action_process[1] == pid), message)
+    dismissals = re.findall(PROCESS + rf".*\bcreate\.dismiss scope={re.escape(scope)}$",
+                            body[shown.end():hidden.start()], re.MULTILINE)
+    collect.require(dismissals == [pid], message)
+    press = body[hidden.end():]
     events = ROUTING.findall(press)
     collect.require(len(events) >= 2 and len(events) == press.count("simparity.touch ")
-                    and all(pid == dismiss[1] for pid, _ in events), message)
+                    and all(owner == pid for owner, _ in events), message)
     begin = ROUTING_BEGIN.fullmatch(events[0][1])
     end = ROUTING_END.fullmatch(events[-1][1])
     taps = [ROUTING_TAP.fullmatch(entry) for _, entry in events[1:-1]]
@@ -105,9 +117,19 @@ def replay_routing(log: str, scope: str) -> dict:
     result = {"hit": begin[3], "control": begin[4], "point": [float(begin[1]), float(begin[2])],
               "admitted": [], "excluded": [], "admitted_recognizers": int(end[1])}
     for tap in taps:
-        result[tap[1]].append({"view": tap[2], "tap": tap[3], "above_control": tap[4] == "1"})
+        result.setdefault(tap[1], []).append({"view": tap[2], "tap": tap[3], "above_control": tap[4] == "1"})
     collect.require(len(result["admitted"]) <= result["admitted_recognizers"], message)
     return result
+
+
+def validate_admission(route: dict, scope: str) -> None:
+    message = "Unexpected Create touch or recognizer admission"
+    ancestor = {"view": "SwiftUI._SUIGestureView", "tap": "UITapGestureRecognizer", "above_control": True}
+    collect.require(route["hit"] == route["control"] == "SwiftUI._SUIControl"
+                    and route["point"] == [350.5, 91.0]
+                    and route["excluded"] == []
+                    and route["admitted"] == ([] if scope == "content" else [ancestor])
+                    and route.get("overridden", []) == ([ancestor] if scope == "navigation" else []), message)
 
 
 def run(runtime: Path, tools: Path, output: Path, *, routing_source: Path | None = None) -> dict:
@@ -128,7 +150,7 @@ def run(runtime: Path, tools: Path, output: Path, *, routing_source: Path | None
     if routing_source is None:
         _collect(runtime, output, env, report)
     else:
-        report["kind"] = "indiehabits-linux-create-routing"
+        report["kind"] = "indiehabits-linux-create-admission"
         collect.write(path, report)
         with TemporaryDirectory(prefix="simparity-linux-routing-") as scratch:
             measured, trace = trace_uikit.instrument(routing_source, runtime, Path(scratch), output, env)
@@ -179,7 +201,9 @@ def _collect(runtime: Path, output: Path, env: dict, report: dict) -> None:
                     code = linux._run(command, folder, arm, folder/"xctest.log", 140)
                     observation = replay(folder, method, scope, code)
                     if "routing" in report:
-                        observation["routing"] = replay_routing((folder / "xctest.log").read_text(errors="replace"), scope)
+                        route = replay_routing((folder / "xctest.log").read_text(errors="replace"), scope)
+                        validate_admission(route, scope)
+                        observation["routing"] = route
                     sample[scope] = observation
                 except (OSError, ValueError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
                     sample[scope] = incomplete(folder, method)

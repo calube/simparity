@@ -290,6 +290,31 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
             ("test-without-building", "-only-testing:CountertopUITests/IndieHabitsUITests/testCompletionThenRelaunch"),
         ])
 
+    def test_installer_diagnostic_uses_only_the_exact_simulator_and_product(self):
+        with TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            product = Path("/build/HabitTracker.app")
+            root = home / "Library/Logs/CoreSimulator"
+            logs = root / DEVICE / "MobileInstallation"
+            logs.mkdir(parents=True)
+            other = root / OTHER / "MobileInstallation"
+            other.mkdir(parents=True)
+            (other / "mobile_installation.log.0").write_text(f"Install Successful for (Developer:{reference.BUNDLE_ID})\n")
+            first = logs / "mobile_installation.log.0"
+            first.write_text('Install of "/private/source/HabitTracker.app" type Developer\n'
+                             f"Installing <MIInstallableBundle ID={reference.BUNDLE_ID}; Persona=ignored>\n"
+                             f"Added pending LS operation <MILaunchServicesRegisterOperation: 123:1 {reference.BUNDLE_ID}/Domain>\n"
+                             "Unrelated hostname and process details\n")
+            (logs / "mobile_installation.log.1").symlink_to(other / "mobile_installation.log.0")
+            with patch.object(reference.Path, "home", return_value=home):
+                result = reference._installer_diagnostic(DEVICE, product)
+                self.assertEqual(result, {"device": DEVICE, "status": "observed", "truncated": False,
+                                          "events": ["requested", "installing", "registration_queued"]})
+                first.write_text(f"Install Successful for (Developer:{reference.BUNDLE_ID}.different)\n")
+                self.assertEqual(reference._installer_diagnostic(DEVICE, product)["status"], "no_matching_entries")
+                first.unlink()
+                self.assertEqual(reference._installer_diagnostic(DEVICE, product)["status"], "unavailable")
+
     def test_install_timeout_records_registration_without_starting_xctest(self):
         timeout = RuntimeError("simctl install timed out after 120 seconds")
 
@@ -342,6 +367,9 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                 self.assertEqual(logged.call_count, 2)
                 self.assertEqual(collect.read(output / "save/install-registration.json"), {
                     "lookup_exit": 0, "executable_matches_build": expected,
+                })
+                self.assertEqual(collect.read(output / "save/install-stages.json"), {
+                    "device": DEVICE, "status": "unavailable", "truncated": False, "events": [],
                 })
                 self.assertFalse((output / "result.json").exists())
 
