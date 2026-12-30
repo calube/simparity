@@ -11,6 +11,12 @@ private enum GestureScope: String {
 
 @main
 struct CreateGestureApp: App {
+    var body: some Scene {
+        WindowGroup { CreateGestureRoot() }
+    }
+}
+
+private struct CreateGestureRoot: View {
     @State private var presenting = false
     @State private var saved = 0
     private let trace = Logger(subsystem: "org.simparity.tap-diagnostic", category: "create")
@@ -20,18 +26,16 @@ struct CreateGestureApp: App {
         return arguments.contains("-navigation-gesture") ? .navigation : .content
     }
 
-    var body: some Scene {
-        WindowGroup {
-            VStack {
-                Button("Add Habit") {
-                    presenting = true
-                    trace.notice("create.add")
-                }
-                Text(String(saved)).accessibilityIdentifier("saved-count")
+    var body: some View {
+        VStack {
+            Button("Add Habit") {
+                presenting = true
+                trace.notice("create.add")
             }
-            .sheet(isPresented: $presenting) {
-                CreateGestureForm(scope: gestureScope) { saved += 1 }
-            }
+            Text(String(saved)).accessibilityIdentifier("saved-count")
+        }
+        .sheet(isPresented: $presenting) {
+            CreateGestureForm(scope: gestureScope) { saved += 1 }
         }
     }
 }
