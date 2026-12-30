@@ -58,6 +58,33 @@ class CreateGestureLinuxReplayTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "outside the named XCTest"):
                 candidate.replay(folder, method, "navigation", 0)
 
+    def test_routing_replays_the_create_press_after_keyboard_dismissal(self):
+        prefix = "2026-12-30 18:13:07.063 Countertop[8304:bb2400] "
+        case = "Test Case '-[CountertopUITests.CreateGestureUITests testCreateWithNavigationGesture]'"
+        begin = "simparity.touch begin x=347.7 y=97.2 hit=UIButton control=UIButton"
+        excluded = "simparity.touch excluded view=UIView tap=UITapGestureRecognizer above_control=1"
+        admitted = "simparity.touch admitted view=UIView tap=UITapGestureRecognizer above_control=1"
+        end = "simparity.touch end admitted_recognizers=1"
+        dismiss = "[org.simparity.tap-diagnostic:create] create.dismiss scope=navigation"
+        create = "[org.simparity.tap-diagnostic:create] create.action scope=navigation"
+
+        def render(after_dismissal):
+            return f"{case} started.\n" + "".join(prefix + item + "\n" for item in (
+                begin, admitted, end, dismiss, *after_dismissal, create
+            )) + f"{case} passed (1.0 seconds).\n"
+
+        self.assertEqual(candidate.replay_routing(render([begin, excluded, end]), "navigation"), {
+            "hit": "UIButton", "control": "UIButton", "point": [347.7, 97.2],
+            "admitted": [], "excluded": [{"view": "UIView", "tap": "UITapGestureRecognizer", "above_control": True}],
+            "admitted_recognizers": 1,
+        })
+        for invalid in ([begin, excluded], [begin, excluded, end, begin, end], [begin, excluded, end.replace("=1", "=0") + "\n" + end]):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "routing trace"):
+                candidate.replay_routing(render(invalid), "navigation")
+        with self.assertRaisesRegex(ValueError, "routing trace"):
+            candidate.replay_routing(render([begin, excluded, end]).replace(
+                prefix + excluded, prefix.replace("8304", "8305") + excluded), "navigation")
+
     def test_incomplete_read_keeps_add_evidence_without_scoring_it(self):
         with TemporaryDirectory() as temp:
             folder = Path(temp)

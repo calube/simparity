@@ -9,6 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
+from experiments.external.indiehabits import trace_uikit
 from . import collect, diagnose_indiehabits_create as fixture, indiehabits_journeys_linux as linux, overlay
 
 
@@ -17,6 +18,11 @@ HOST = "CountertopUITests"
 TRACE = re.compile(r"\bcreate\.(action|dismiss) scope=(content|navigation|simultaneous)(?=\s|$)")
 ADD_TRACE = re.compile(r"\[org\.simparity\.tap-diagnostic:create\] create\.add$", re.MULTILINE)
 FIELD_FAILURE = re.compile(r"^create\.setup field_exists=(true|false) field_hittable=false$", re.MULTILINE)
+PROCESS = r"^.*?\bCountertop\[(\d+):[\da-fA-F]+\] "
+ROUTING = re.compile(PROCESS + r"simparity\.touch (.+)$", re.MULTILINE)
+ROUTING_BEGIN = re.compile(r"begin x=(-?[0-9.]+) y=(-?[0-9.]+) hit=(\S+) control=(\S+)")
+ROUTING_TAP = re.compile(r"(admitted|excluded) view=(\S+) tap=(\S+) above_control=([01])")
+ROUTING_END = re.compile(r"end admitted_recognizers=(\d+)")
 
 
 def replay(folder: Path, method: str, scope: str, code: int) -> dict:
@@ -78,7 +84,33 @@ def incomplete(folder: Path, method: str) -> dict:
     return result
 
 
-def run(runtime: Path, tools: Path, output: Path) -> dict:
+def replay_routing(log: str, scope: str) -> dict:
+    message = "Missing or ambiguous Create routing trace"
+    cases = list(linux.TEST_CASE.finditer(log))
+    collect.require(len(cases) == 2, message)
+    start, finish = cases
+    body = log[start.end():finish.start()]
+    dismiss = re.search(PROCESS + rf".*\bcreate\.dismiss scope={re.escape(scope)}$", body, re.MULTILINE)
+    collect.require(dismiss is not None, message)
+    after_dismissal = body[dismiss.end():]
+    action = next((event for event in TRACE.finditer(after_dismissal) if event[1] == "action"), None)
+    press = after_dismissal[:action.start()] if action else after_dismissal
+    events = ROUTING.findall(press)
+    collect.require(len(events) >= 2 and len(events) == press.count("simparity.touch ")
+                    and all(pid == dismiss[1] for pid, _ in events), message)
+    begin = ROUTING_BEGIN.fullmatch(events[0][1])
+    end = ROUTING_END.fullmatch(events[-1][1])
+    taps = [ROUTING_TAP.fullmatch(entry) for _, entry in events[1:-1]]
+    collect.require(begin is not None and end is not None and all(taps), message)
+    result = {"hit": begin[3], "control": begin[4], "point": [float(begin[1]), float(begin[2])],
+              "admitted": [], "excluded": [], "admitted_recognizers": int(end[1])}
+    for tap in taps:
+        result[tap[1]].append({"view": tap[2], "tap": tap[3], "above_control": tap[4] == "1"})
+    collect.require(len(result["admitted"]) <= result["admitted_recognizers"], message)
+    return result
+
+
+def run(runtime: Path, tools: Path, output: Path, *, routing_source: Path | None = None) -> dict:
     collect.require(platform.machine() == "x86_64" and platform.system() == "Linux",
                     "Create diagnostic requires x86_64 Linux")
     runtime, tools, output = (p.resolve() for p in (runtime, tools, output))
@@ -91,9 +123,30 @@ def run(runtime: Path, tools: Path, output: Path) -> dict:
     output.mkdir(parents=True, exist_ok=False)
     report = {"kind": "indiehabits-linux-create-diagnostic", "paired": False,
               "complete": False, "profile": profile, "runtime": build, "samples": {}}
-    path = output/"diagnostic.json"
+    path = output / "diagnostic.json"
     collect.write(path, report)
+    if routing_source is None:
+        _collect(runtime, output, env, report)
+    else:
+        report["kind"] = "indiehabits-linux-create-routing"
+        collect.write(path, report)
+        with TemporaryDirectory(prefix="simparity-linux-routing-") as scratch:
+            measured, trace = trace_uikit.instrument(routing_source, runtime, Path(scratch), output, env)
+            report["routing"] = trace
+            collect.write(path, report)
+            _collect(measured, output, env, report)
+            expected = dict(binaries)
+            expected[trace_uikit.UIKIT_FILE] = trace["instrumented_uikit_sha256"]
+            collect.require({k: overlay.sha(measured/k) for k in expected} == expected,
+                            "Linux Create routing runtime changed")
+    collect.require({k: overlay.sha(runtime/k) for k in binaries} == binaries, "Create diagnostic runtime changed")
+    report["complete"] = all(row["result"] != "incomplete" for trial in report["samples"].values() for row in trial.values())
+    collect.write(path, report)
+    return report
 
+
+def _collect(runtime: Path, output: Path, env: dict, report: dict) -> None:
+    path = output / "diagnostic.json"
     for trial in range(1, 4):
         dest = output / str(trial)
         dest.mkdir()
@@ -124,25 +177,25 @@ def run(runtime: Path, tools: Path, output: Path) -> dict:
                            ISIM_XCTEST_ONLY=f"{HOST}/{SUITE}/{method}", ISIM_XCTEST_JUNIT=str(folder/"xctest.xml"))
                 try:
                     code = linux._run(command, folder, arm, folder/"xctest.log", 140)
-                    sample[scope] = replay(folder, method, scope, code)
+                    observation = replay(folder, method, scope, code)
+                    if "routing" in report:
+                        observation["routing"] = replay_routing((folder / "xctest.log").read_text(errors="replace"), scope)
+                    sample[scope] = observation
                 except (OSError, ValueError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
                     sample[scope] = incomplete(folder, method)
                     print(f"Incomplete trial {trial} {scope}: {str(error).replace(str(work), 'work')}", file=sys.stderr)
                 report["samples"][str(trial)] = sample
                 collect.write(path, report)
-    collect.require({k: overlay.sha(runtime/k) for k in binaries} == binaries, "Create diagnostic runtime changed")
-    report["complete"] = all(row["result"] != "incomplete" for trial in report["samples"].values() for row in trial.values())
-    collect.write(path, report)
-    return report
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("runtime", "tools", "out"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--routing-source", type=Path)
     args = parser.parse_args()
     try:
-        return 0 if run(args.runtime, args.tools, args.out)["complete"] else 2
+        return 0 if run(args.runtime, args.tools, args.out, routing_source=args.routing_source)["complete"] else 2
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"Incomplete Linux Create diagnostic: {error}", file=sys.stderr)
         return 2

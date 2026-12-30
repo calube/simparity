@@ -714,7 +714,7 @@ jobs:
           path: runs/external/IndieHabits-sdk/*.log
           if-no-files-found: warn
           retention-days: 14
-      - name: Collect unscored Linux Create gesture observations
+      - name: Trace unscored Linux Create gesture routing
         id: linux-create
         if: >-
           github.event_name == 'pull_request' &&
@@ -726,13 +726,14 @@ jobs:
         run: |
           python3 -m simparity.diagnose_indiehabits_create_linux \
             --runtime runs/external/IndieHabits-sdk/runtime --tools .tools \
-            --out runs/external/indiehabits-linux-create-diagnostic
+            --routing-source runs/external/IndieHabits-sdk-source \
+            --out runs/external/indiehabits-linux-create-routing
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.linux-create.outcome == 'success' || steps.linux-create.outcome == 'failure'
         continue-on-error: true
         with:
-          name: indiehabits-linux-create-diagnostic
-          path: runs/external/indiehabits-linux-create-diagnostic
+          name: indiehabits-linux-create-routing
+          path: runs/external/indiehabits-linux-create-routing
           if-no-files-found: error
           retention-days: 14
 
