@@ -15,6 +15,8 @@ from . import collect, diagnose_indiehabits_create as fixture, indiehabits_journ
 SUITE = "CreateGestureUITests"
 HOST = "CountertopUITests"
 TRACE = re.compile(r"\bcreate\.(action|dismiss) scope=(content|navigation|simultaneous)(?=\s|$)")
+ADD_TRACE = re.compile(r"\[org\.simparity\.tap-diagnostic:create\] create\.add$", re.MULTILINE)
+FIELD_FAILURE = re.compile(r"^create\.setup field_exists=(true|false) field_hittable=false$", re.MULTILINE)
 
 
 def replay(folder: Path, method: str, scope: str, code: int) -> dict:
@@ -51,6 +53,29 @@ def replay(folder: Path, method: str, scope: str, code: int) -> dict:
     collect.require(dismissals >= 1 and not any(other != scope for _, other in traces)
                     and (messages or actions == 1), "Create diagnostic trace disagrees with XCTest")
     return {"result": "fail" if messages else "pass", "dismissals": dismissals, "create_actions": actions}
+
+
+def incomplete(folder: Path, method: str) -> dict:
+    result = {"result": "incomplete"}
+    try:
+        log = (folder / "xctest.log").read_text(errors="replace")
+    except OSError:
+        return result
+    cases = list(linux.TEST_CASE.finditer(log))
+    classname = f"{HOST}.{SUITE}"
+    if [event.groups() for event in cases] != [(classname, method, "started"), (classname, method, "failed")]:
+        return result
+    started, finished = cases
+    markers = list(FIELD_FAILURE.finditer(log))
+    if len(markers) != 1:
+        return result
+    marker, = markers
+    callbacks = list(ADD_TRACE.finditer(log))
+    if (started.end() < marker.start() < finished.start()
+            and all(started.end() < callback.start() < finished.start() for callback in callbacks)):
+        result["add"] = {"actions": sum(callback.start() < marker.start() for callback in callbacks),
+                         "field_exists": marker[1] == "true", "field_hittable": False}
+    return result
 
 
 def run(runtime: Path, tools: Path, output: Path) -> dict:
@@ -101,7 +126,7 @@ def run(runtime: Path, tools: Path, output: Path) -> dict:
                     code = linux._run(command, folder, arm, folder/"xctest.log", 140)
                     sample[scope] = replay(folder, method, scope, code)
                 except (OSError, ValueError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
-                    sample[scope] = {"result": "incomplete"}
+                    sample[scope] = incomplete(folder, method)
                     print(f"Incomplete trial {trial} {scope}: {str(error).replace(str(work), 'work')}", file=sys.stderr)
                 report["samples"][str(trial)] = sample
                 collect.write(path, report)

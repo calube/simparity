@@ -13,6 +13,7 @@ private enum GestureScope: String {
 struct CreateGestureApp: App {
     @State private var presenting = false
     @State private var saved = 0
+    private let trace = Logger(subsystem: "org.simparity.tap-diagnostic", category: "create")
     private var gestureScope: GestureScope {
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-simultaneous-navigation-gesture") { return .simultaneous }
@@ -22,7 +23,10 @@ struct CreateGestureApp: App {
     var body: some Scene {
         WindowGroup {
             VStack {
-                Button("Add Habit") { presenting = true }
+                Button("Add Habit") {
+                    presenting = true
+                    trace.notice("create.add")
+                }
                 Text(String(saved)).accessibilityIdentifier("saved-count")
             }
             .sheet(isPresented: $presenting) {

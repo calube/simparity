@@ -24,7 +24,14 @@ final class CreateGestureUITests: XCTestCase {
         app.launch()
         app.buttons["Add Habit"].tap()
         let field = app.textFields["What do you want to get better at?"]
-        guard field.waitForExistence(timeout: 3), field.isHittable else { throw SetupError.fieldUnavailable }
+        let exists = field.waitForExistence(timeout: 3)
+        let hittable = exists && field.isHittable
+        guard hittable else {
+            let log = FileHandle.standardError
+            try? log.write(contentsOf: Data("create.setup field_exists=\(exists) field_hittable=\(hittable)\n".utf8))
+            try? log.write(contentsOf: Data("\(app.debugDescription)\n".utf8))
+            throw SetupError.fieldUnavailable
+        }
         field.tap()
         let title = "SimParityComplete"
         var remaining = title[...]

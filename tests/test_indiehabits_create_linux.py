@@ -58,6 +58,28 @@ class CreateGestureLinuxReplayTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "outside the named XCTest"):
                 candidate.replay(folder, method, "navigation", 0)
 
+    def test_incomplete_read_keeps_add_evidence_without_scoring_it(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            log = folder / "xctest.log"
+            method = "testCreateWithNavigationGesture"
+            case = f"Test Case '-[CountertopUITests.CreateGestureUITests {method}]'"
+            marker = "create.setup field_exists=true field_hittable=false\n"
+            action = "Countertop [org.simparity.tap-diagnostic:create] create.add\n"
+            start, finish = f"{case} started.\n", f"{case} failed (1.0 seconds).\n"
+            log.write_text(start + action + marker + finish)
+            self.assertEqual(candidate.incomplete(folder, method), {
+                "result": "incomplete", "add": {"actions": 1, "field_exists": True, "field_hittable": False},
+            })
+            log.write_text(start + marker + action + finish)
+            self.assertEqual(candidate.incomplete(folder, method)["add"]["actions"], 0)
+            for lines in (action + start + marker + finish, start + finish + marker, start + marker * 2 + finish):
+                with self.subTest(lines=lines):
+                    log.write_text(lines)
+                    self.assertEqual(candidate.incomplete(folder, method), {"result": "incomplete"})
+            log.unlink()
+            self.assertEqual(candidate.incomplete(folder, method), {"result": "incomplete"})
+
     def test_runs_only_fixed_cases_in_fresh_containers_and_preserves_incomplete_arm(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
