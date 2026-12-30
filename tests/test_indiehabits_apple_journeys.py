@@ -271,6 +271,7 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                 case ["get_app_container"]:
                     self.assertEqual(args[3:], [DEVICE, reference.BUNDLE_ID, "app"])
                     self.assertEqual(kwargs["timeout"], 20)
+                    kwargs["log"].write(f"{reported}\n")
                     return SimpleNamespace(returncode=0)
 
         def record(args, path, budget):
@@ -281,18 +282,35 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
             self.assertEqual(budget, 120)
             raise timeout
 
-        with TemporaryDirectory() as temporary:
-            scratch = Path(temporary)
-            output = scratch / "proof"
-            with (patch.object(reference.apple, "_invoke", side_effect=invoke),
-                  patch.object(reference.apple, "_destination", return_value=(dict(RUNTIME, identifier="18.6"), "iPhone15")),
-                  patch.object(reference.reference, "_log", side_effect=record) as logged):
-                with self.assertRaisesRegex(RuntimeError, "simctl install timed out") as error:
-                    reference.run(scratch / "HabitTracker.app", output, scratch, 1)
-            self.assertIs(error.exception, timeout)
-            self.assertEqual(logged.call_count, 2)
-            self.assertEqual(collect.read(output / "save/install-registration.json"), {"lookup_exit": 0})
-            self.assertFalse((output / "result.json").exists())
+        for contents, inside_device, expected in ((b"built executable", True, True),
+                                                   (b"different executable", True, False),
+                                                   (b"built executable", False, None)):
+            with self.subTest(inside_device=inside_device, expected=expected), TemporaryDirectory() as temporary:
+                scratch = Path(temporary)
+                output = scratch / "proof"
+                product = scratch / "HabitTracker.app"
+                product.mkdir()
+                (product / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "HabitTracker"}))
+                (product / "HabitTracker").write_bytes(b"built executable")
+                parent = scratch / "Library/Developer/CoreSimulator/Devices"
+                owner = DEVICE if inside_device else OTHER
+                reported = (parent / owner / "data/Containers/Bundle/Application" /
+                            "00000000-0000-0000-0000-000000000001" / product.name)
+                reported.mkdir(parents=True)
+                (reported / "HabitTracker").write_bytes(contents)
+                with (patch.object(reference.Path, "home", return_value=scratch),
+                      patch.object(reference.apple, "_invoke", side_effect=invoke),
+                      patch.object(reference.apple, "_destination",
+                                   return_value=(dict(RUNTIME, identifier="18.6"), "iPhone15")),
+                      patch.object(reference.reference, "_log", side_effect=record) as logged):
+                    with self.assertRaisesRegex(RuntimeError, "simctl install timed out") as error:
+                        reference.run(product, output, scratch, 1)
+                self.assertIs(error.exception, timeout)
+                self.assertEqual(logged.call_count, 2)
+                self.assertEqual(collect.read(output / "save/install-registration.json"), {
+                    "lookup_exit": 0, "executable_matches_build": expected,
+                })
+                self.assertFalse((output / "result.json").exists())
 
     def test_unresponsive_app_registry_stops_before_install(self):
         for exit_code in (None, 1):

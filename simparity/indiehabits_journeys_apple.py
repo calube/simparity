@@ -61,6 +61,27 @@ def _saved_title_diagnostic(simctl: list[str], device: str, title: str) -> dict:
         return {"status": "unreadable_preferences"}
 
 
+def _registered_executable_matches(path: str, product: Path, device: str) -> bool | None:
+    container = Path(path.strip())
+    if not container.is_absolute():
+        return None
+    try:
+        parent = (Path.home() / "Library/Developer/CoreSimulator/Devices" / device
+                  / "data/Containers/Bundle/Application").resolve()
+        container = container.resolve()
+        if container.parent.parent != parent or container.name != product.name:
+            return None
+        executable = plistlib.loads((product / "Info.plist").read_bytes())["CFBundleExecutable"]
+        if not isinstance(executable, str) or Path(executable).name != executable:
+            return None
+        installed = container / executable
+        if installed.is_symlink() or not installed.is_file():
+            return None
+        return overlay.sha(installed) == overlay.sha(product / executable)
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, plistlib.InvalidFileException):
+        return None
+
+
 def _native_actions(bundle: Path, bundle_id: str) -> list[str]:
     database = (bundle / "database.sqlite3").absolute().as_uri()
     titles = tuple(f"{action} {bundle_id}" for action in ("Open", "Launch", "Terminate"))
@@ -188,12 +209,17 @@ def run(product: Path, output: Path, work: Path, trial: int) -> dict:
                 if reference._log([*simctl, "install", device, product], folder / "install.log", 120):
                     raise RuntimeError("IndieHabits simulator install failed")
             except RuntimeError:
-                lookup_exit = None
+                registration = {"lookup_exit": None, "executable_matches_build": None}
                 with suppress(RuntimeError), tempfile.TemporaryFile(mode="w+") as capture:
-                    lookup_exit = apple._invoke(
+                    registration["lookup_exit"] = apple._invoke(
                         [*simctl, "get_app_container", device, BUNDLE_ID, "app"], timeout=20, log=capture,
                     ).returncode
-                collect.write(folder / "install-registration.json", {"lookup_exit": lookup_exit})
+                    if registration["lookup_exit"] == 0:
+                        capture.seek(0)
+                        registration["executable_matches_build"] = _registered_executable_matches(
+                            capture.read(4096), product, device,
+                        )
+                collect.write(folder / "install-registration.json", registration)
                 raise
             command = [
                 "-project", host / "Countertop.xcodeproj", "-scheme", "Countertop",
