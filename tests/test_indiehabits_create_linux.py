@@ -89,6 +89,19 @@ class CreateGestureLinuxReplayTests(unittest.TestCase):
         overridden = admitted.replace("admitted", "overridden", 1)
         route = candidate.replay_routing(render([begin, overridden, admitted, end, dismiss]), "navigation")
         self.assertEqual(route["overridden"], route["admitted"])
+        delivered = "simparity.delivery notifications=1 cancels=0 cancelled=0 view_ended=1"
+        route = candidate.replay_routing(render([begin, overridden, admitted, end, dismiss, delivered]), "navigation")
+        self.assertEqual(route["delivery"], {"notifications": 1, "cancels": False, "cancelled": False, "view_ended": True})
+        cancelled = "simparity.delivery notifications=1 cancels=1 cancelled=1 view_ended=0"
+        route = candidate.replay_routing(render([begin, overridden, admitted, end, dismiss, cancelled]), "navigation")
+        self.assertEqual(route["delivery"], {"notifications": 1, "cancels": True, "cancelled": True, "view_ended": False})
+        for invalid in ([delivered, begin, admitted, end], [begin, admitted, end, delivered, delivered],
+                        [begin, admitted, end, delivered.replace("cancelled=0", "cancelled=1")]):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "delivery trace"):
+                candidate.replay_routing(render(invalid), "navigation")
+        with self.assertRaisesRegex(ValueError, "delivery trace"):
+            candidate.replay_routing(render([begin, admitted, end, delivered]).replace(
+                prefix + delivered, prefix.replace("8304", "8305") + delivered), "navigation")
         for before_press in ((dismiss,), (hidden,), (dismiss, hidden, shown)):
             with self.subTest(before_press=before_press), self.assertRaisesRegex(ValueError, "routing trace"):
                 candidate.replay_routing(render([begin, excluded, end], before_press=before_press), "navigation")

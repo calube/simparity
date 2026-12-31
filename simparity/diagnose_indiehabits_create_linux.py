@@ -21,6 +21,8 @@ FIELD_FAILURE = re.compile(r"^create\.setup field_exists=(true|false) field_hitt
 PROCESS = r"^.*?\bCountertop\[(\d+):[\da-fA-F]+\] "
 KEYBOARD = re.compile(PROCESS + r"isim: keyboard (shown \([^\n]+\)|hidden)$", re.MULTILINE)
 ROUTING = re.compile(PROCESS + r"simparity\.touch (.+)$", re.MULTILINE)
+DELIVERY = re.compile(PROCESS + r"simparity\.delivery notifications=(\d+) cancels=([01]) "
+                      r"cancelled=([01]) view_ended=([01])$", re.MULTILINE)
 ROUTING_BEGIN = re.compile(r"begin x=(-?[0-9.]+) y=(-?[0-9.]+) hit=(\S+) control=(\S+)")
 ROUTING_TAP = re.compile(r"(admitted|excluded|overridden) view=(\S+) tap=(\S+) above_control=([01])")
 ROUTING_END = re.compile(r"end admitted_recognizers=(\d+)")
@@ -91,13 +93,14 @@ def replay_routing(log: str, scope: str) -> dict:
     collect.require(len(cases) == 2, message)
     start, finish = cases
     body = log[start.end():finish.start()]
+    bounded = body
     action = next((event for event in TRACE.finditer(body) if event[1] == "action"), None)
     if action:
         action_line = body[body.rfind("\n", 0, action.start()) + 1:action.end()]
         action_process = re.fullmatch(PROCESS + r".*\bcreate\.action scope=" + re.escape(scope), action_line)
         collect.require(action_process is not None, message)
-        body = body[:action.start()]
-    keyboard = list(KEYBOARD.finditer(body))
+        bounded = body[:action.start()]
+    keyboard = list(KEYBOARD.finditer(bounded))
     collect.require(len(keyboard) >= 2, message)
     shown, hidden = keyboard[-2:]
     pid = hidden[1]
@@ -106,19 +109,27 @@ def replay_routing(log: str, scope: str) -> dict:
     dismissals = re.findall(PROCESS + rf".*\bcreate\.dismiss scope={re.escape(scope)}$",
                             body[shown.end():hidden.start()], re.MULTILINE)
     collect.require(dismissals == [pid], message)
-    press = body[hidden.end():]
-    events = ROUTING.findall(press)
+    press = bounded[hidden.end():]
+    events = list(ROUTING.finditer(press))
     collect.require(len(events) >= 2 and len(events) == press.count("simparity.touch ")
-                    and all(owner == pid for owner, _ in events), message)
-    begin = ROUTING_BEGIN.fullmatch(events[0][1])
-    end = ROUTING_END.fullmatch(events[-1][1])
-    taps = [ROUTING_TAP.fullmatch(entry) for _, entry in events[1:-1]]
+                    and all(event[1] == pid for event in events), message)
+    begin = ROUTING_BEGIN.fullmatch(events[0][2])
+    end = ROUTING_END.fullmatch(events[-1][2])
+    taps = [ROUTING_TAP.fullmatch(event[2]) for event in events[1:-1]]
     collect.require(begin is not None and end is not None and all(taps), message)
     result = {"hit": begin[3], "control": begin[4], "point": [float(begin[1]), float(begin[2])],
               "admitted": [], "excluded": [], "admitted_recognizers": int(end[1])}
     for tap in taps:
         result.setdefault(tap[1], []).append({"view": tap[2], "tap": tap[3], "above_control": tap[4] == "1"})
     collect.require(len(result["admitted"]) <= result["admitted_recognizers"], message)
+    if "simparity.delivery " in body:
+        delivery = list(DELIVERY.finditer(body))
+        collect.require(len(delivery) == body.count("simparity.delivery ") == 1, "Missing or ambiguous delivery trace")
+        event, = delivery
+        collect.require(event[1] == pid and event.start() >= hidden.end() + events[-1].end()
+                        and (event[4], event[5]) != ("1", "1"), "Inconsistent delivery trace")
+        result["delivery"] = {"notifications": int(event[2]), "cancels": event[3] == "1",
+                              "cancelled": event[4] == "1", "view_ended": event[5] == "1"}
     return result
 
 
@@ -150,7 +161,7 @@ def run(runtime: Path, tools: Path, output: Path, *, routing_source: Path | None
     if routing_source is None:
         _collect(runtime, output, env, report)
     else:
-        report["kind"] = "indiehabits-linux-create-admission"
+        report["kind"] = "indiehabits-linux-create-delivery"
         collect.write(path, report)
         with TemporaryDirectory(prefix="simparity-linux-routing-") as scratch:
             measured, trace = trace_uikit.instrument(routing_source, runtime, Path(scratch), output, env)
@@ -203,6 +214,7 @@ def _collect(runtime: Path, output: Path, env: dict, report: dict) -> None:
                     if "routing" in report:
                         route = replay_routing((folder / "xctest.log").read_text(errors="replace"), scope)
                         validate_admission(route, scope)
+                        collect.require("delivery" in route, "Missing Create touch delivery trace")
                         observation["routing"] = route
                     sample[scope] = observation
                 except (OSError, ValueError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
