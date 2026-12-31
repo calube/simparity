@@ -19,7 +19,11 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
             self.assertEqual(stock_hashes[test], touch_hashes[test])
             self.assertNotEqual(stock_hashes[app], touch_hashes[app])
             self.assertIn(b"trailing: Button(\"Create\")", (stock / app).read_bytes())
-            self.assertIn(b"trailing: CreateTouchProbe(", (touch / app).read_bytes())
+            touch_app = (touch / app).read_bytes()
+            self.assertIn(b"trailing: CreateTouchProbe(", touch_app)
+            for phase in (b"began", b"ended", b"cancelled"):
+                self.assertIn(b"create.touch." + phase + rb" scope=\(self.scope.rawValue, privacy: .public)",
+                              touch_app)
             self.assertEqual((stock / test).read_bytes(), (touch / test).read_bytes())
 
     def test_touch_observation_distinguishes_cancelled_ended_and_missing(self):

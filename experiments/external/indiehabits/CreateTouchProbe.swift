@@ -28,17 +28,17 @@ private final class CreateTouchButton: UIButton {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        trace.notice("create.touch.began scope=\(scope.rawValue, privacy: .public)")
+        trace.notice("create.touch.began scope=\(self.scope.rawValue, privacy: .public)")
         super.touchesBegan(touches, with: event)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        trace.notice("create.touch.ended scope=\(scope.rawValue, privacy: .public)")
+        trace.notice("create.touch.ended scope=\(self.scope.rawValue, privacy: .public)")
         super.touchesEnded(touches, with: event)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        trace.notice("create.touch.cancelled scope=\(scope.rawValue, privacy: .public)")
+        trace.notice("create.touch.cancelled scope=\(self.scope.rawValue, privacy: .public)")
         super.touchesCancelled(touches, with: event)
     }
 }
