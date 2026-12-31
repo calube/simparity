@@ -329,6 +329,9 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                 case ["get_app_container"]:
                     self.assertEqual(args[3:], [DEVICE, reference.BUNDLE_ID, "app"])
                     self.assertEqual(kwargs["timeout"], 20)
+                    self.assertTrue((output / "save/install-placement.json").is_file())
+                    if not registry_responds:
+                        raise RuntimeError("registry lookup timed out")
                     kwargs["log"].write(f"{reported}\n")
                     return SimpleNamespace(returncode=0)
 
@@ -340,10 +343,13 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
             self.assertEqual(budget, 120)
             raise timeout
 
-        for contents, inside_device, expected in ((b"built executable", True, True),
-                                                   (b"different executable", True, False),
-                                                   (b"built executable", False, None)):
-            with self.subTest(inside_device=inside_device, expected=expected), TemporaryDirectory() as temporary:
+        cases = ((b"built executable", True, True, True),
+                 (b"different executable", True, True, False),
+                 (b"built executable", False, True, None),
+                 (b"built executable", True, False, True))
+        for contents, inside_device, registry_responds, expected in cases:
+            with self.subTest(inside_device=inside_device, registry_responds=registry_responds,
+                              expected=expected), TemporaryDirectory() as temporary:
                 scratch = Path(temporary)
                 output = scratch / "proof"
                 product = scratch / "HabitTracker.app"
@@ -356,6 +362,11 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                             "00000000-0000-0000-0000-000000000001" / product.name)
                 reported.mkdir(parents=True)
                 (reported / "HabitTracker").write_bytes(contents)
+                (reported / "Info.plist").write_bytes(plistlib.dumps({
+                    "CFBundleIdentifier": reference.BUNDLE_ID,
+                }))
+                if not inside_device:
+                    (parent / DEVICE / "data/Containers/Bundle/Application").mkdir(parents=True)
                 with (patch.object(reference.Path, "home", return_value=scratch),
                       patch.object(reference.apple, "_invoke", side_effect=invoke),
                       patch.object(reference.apple, "_destination",
@@ -365,8 +376,13 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                         reference.run(product, output, scratch, 1)
                 self.assertIs(error.exception, timeout)
                 self.assertEqual(logged.call_count, 2)
+                self.assertEqual(collect.read(output / "save/install-placement.json"), {
+                    "device": DEVICE, "status": "present" if inside_device else "absent",
+                    "executable_matches_build": expected,
+                })
                 self.assertEqual(collect.read(output / "save/install-registration.json"), {
-                    "lookup_exit": 0, "executable_matches_build": expected,
+                    "lookup_exit": 0 if registry_responds else None,
+                    "executable_matches_build": expected if registry_responds else None,
                 })
                 self.assertEqual(collect.read(output / "save/install-stages.json"), {
                     "device": DEVICE, "status": "unavailable", "truncated": False, "events": [],

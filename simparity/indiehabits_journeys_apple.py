@@ -13,6 +13,7 @@ import stat
 import tempfile
 import time
 from uuid import UUID, uuid4
+from xml.parsers.expat import ExpatError
 
 from . import apple, collect, external_apple as reference, overlay
 
@@ -83,6 +84,39 @@ def _registered_executable_matches(path: str, product: Path, device: str) -> boo
         return overlay.sha(installed) == overlay.sha(product / executable)
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, plistlib.InvalidFileException):
         return None
+
+
+def _install_placement(device: str, product: Path) -> dict:
+    receipt = {"device": device, "status": "unavailable", "executable_matches_build": None}
+    parent = (Path.home().resolve() / "Library/Developer/CoreSimulator/Devices" / device
+              / "data/Containers/Bundle/Application")
+    try:
+        if parent.resolve() != parent:
+            return receipt
+        matches = []
+        with os.scandir(parent) as containers:
+            for index, entry in enumerate(containers):
+                if index >= 128:
+                    return receipt
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                bundle = Path(entry.path) / product.name
+                if not bundle.is_symlink() and bundle.is_dir():
+                    matches.append(bundle)
+        if not matches:
+            return {**receipt, "status": "absent"}
+        if len(matches) != 1:
+            return {**receipt, "status": "ambiguous"}
+        bundle, = matches
+        info = bundle / "Info.plist"
+        if info.is_symlink() or not info.is_file() or info.stat().st_size > 1024 * 1024:
+            return receipt
+        if plistlib.loads(info.read_bytes()).get("CFBundleIdentifier") != BUNDLE_ID:
+            return receipt
+        return {**receipt, "status": "present",
+                "executable_matches_build": _registered_executable_matches(str(bundle), product, device)}
+    except (OSError, RuntimeError, ValueError, AttributeError, plistlib.InvalidFileException, ExpatError):
+        return receipt
 
 
 def _installer_diagnostic(device: str, product: Path) -> dict:
@@ -265,6 +299,8 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
                 if reference._log([*simctl, "install", device, product], folder / "install.log", 120):
                     raise RuntimeError("IndieHabits simulator install failed")
             except RuntimeError:
+                with suppress(OSError, RuntimeError):
+                    collect.write(folder / "install-placement.json", _install_placement(device, product))
                 registration = {"lookup_exit": None, "executable_matches_build": None}
                 with suppress(RuntimeError), tempfile.TemporaryFile(mode="w+") as capture:
                     registration["lookup_exit"] = apple._invoke(
