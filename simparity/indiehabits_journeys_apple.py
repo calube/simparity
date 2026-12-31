@@ -267,7 +267,7 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
         json.loads(listing.stdout), reference.DEVICE, 18, runtime_pin=reference.REFERENCE_RUNTIME,
     )
     outcomes = {}
-    replay_error = None
+    journey_error = None
     traced_journeys = set()
     compiled = False
     for journey, method in METHODS.items():
@@ -298,7 +298,7 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
             try:
                 if reference._log([*simctl, "install", device, product], folder / "install.log", 120):
                     raise RuntimeError("IndieHabits simulator install failed")
-            except RuntimeError:
+            except RuntimeError as error:
                 with suppress(OSError, RuntimeError):
                     collect.write(folder / "install-placement.json", _install_placement(device, product))
                 registration = {"lookup_exit": None, "executable_matches_build": None}
@@ -314,7 +314,9 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
                 collect.write(folder / "install-registration.json", registration)
                 with suppress(OSError, RuntimeError):
                     collect.write(folder / "install-stages.json", _installer_diagnostic(device, product))
-                raise
+                if journey_error is None:
+                    journey_error = error
+                continue
             command = [
                 "-project", host / "Countertop.xcodeproj", "-scheme", "Countertop",
                 "-destination", f"platform=iOS Simulator,id={device}", "-parallel-testing-enabled", "NO",
@@ -350,16 +352,16 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
             try:
                 result = replay(folder, journey, device, runtime, code)
             except RuntimeError as error:
-                if replay_error is None:
-                    replay_error = error
+                if journey_error is None:
+                    journey_error = error
             else:
                 outcomes[journey] = {"device": device, "exit": code, "result": result}
         finally:
             with suppress(RuntimeError):
                 apple._invoke([*simctl, "shutdown", device])
             apple._invoke([*simctl, "delete", device])
-    if replay_error is not None:
-        raise replay_error
+    if journey_error is not None:
+        raise journey_error
     if trace_create and traced_journeys != set(METHODS):
         raise RuntimeError("IndieHabits Create trace is missing a simulator launch baseline")
     if len({outcome["device"] for outcome in outcomes.values()}) != len(METHODS):

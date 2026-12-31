@@ -323,13 +323,16 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                 case ["list"]:
                     return SimpleNamespace(stdout="{}")
                 case ["create"]:
-                    return SimpleNamespace(stdout=DEVICE)
+                    return SimpleNamespace(stdout=next(devices))
                 case ["listapps"]:
                     return SimpleNamespace(returncode=0)
                 case ["get_app_container"]:
-                    self.assertEqual(args[3:], [DEVICE, reference.BUNDLE_ID, "app"])
+                    device = args[3]
+                    self.assertIn(device, (DEVICE, OTHER))
+                    self.assertEqual(args[4:], [reference.BUNDLE_ID, "app"])
                     self.assertEqual(kwargs["timeout"], 20)
-                    self.assertTrue((output / "save/install-placement.json").is_file())
+                    journey = "save" if device == DEVICE else "completion"
+                    self.assertTrue((output / journey / "install-placement.json").is_file())
                     if not registry_responds:
                         raise RuntimeError("registry lookup timed out")
                     kwargs["log"].write(f"{reported}\n")
@@ -351,6 +354,7 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
             with self.subTest(inside_device=inside_device, registry_responds=registry_responds,
                               expected=expected), TemporaryDirectory() as temporary:
                 scratch = Path(temporary)
+                devices = iter((DEVICE, OTHER))
                 output = scratch / "proof"
                 product = scratch / "HabitTracker.app"
                 product.mkdir()
@@ -375,7 +379,9 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "simctl install timed out") as error:
                         reference.run(product, output, scratch, 1)
                 self.assertIs(error.exception, timeout)
-                self.assertEqual(logged.call_count, 2)
+                self.assertEqual(logged.call_count, 4)
+                self.assertFalse((output / "save/tests.json").exists())
+                self.assertFalse((output / "completion/tests.json").exists())
                 self.assertEqual(collect.read(output / "save/install-placement.json"), {
                     "device": DEVICE, "status": "present" if inside_device else "absent",
                     "executable_matches_build": expected,
@@ -388,6 +394,65 @@ class IndieHabitsNativeReplayTests(unittest.TestCase):
                     "device": DEVICE, "status": "unavailable", "truncated": False, "events": [],
                 })
                 self.assertFalse((output / "result.json").exists())
+
+    def test_failed_install_keeps_the_other_planned_journey_without_a_score_receipt(self):
+        first_error = RuntimeError("simctl install timed out after 120 seconds")
+        devices = iter((DEVICE, OTHER))
+        lifecycle = []
+
+        def invoke(args, **kwargs):
+            match args[2:3]:
+                case ["list"]:
+                    return SimpleNamespace(stdout="{}")
+                case ["create"]:
+                    device = next(devices)
+                    lifecycle.append(("create", device))
+                    return SimpleNamespace(stdout=device)
+                case ["listapps"]:
+                    return SimpleNamespace(returncode=0)
+                case ["get_app_container"]:
+                    raise RuntimeError("registry lookup timed out")
+                case ["delete"]:
+                    lifecycle.append(("delete", args[3]))
+                case ["get"]:
+                    return SimpleNamespace(stdout="{}")
+
+        def record(args, path, budget):
+            path.touch()
+            if args[2:3] == ["install"]:
+                self.assertEqual(budget, 120)
+                lifecycle.append(("install", args[3]))
+                if args[3] == DEVICE:
+                    raise first_error
+            if args[1] == "test-without-building":
+                lifecycle.append(("test", args[args.index("-destination") + 1].rsplit("=", 1)[-1]))
+                self.assertIn("-only-testing:CountertopUITests/IndieHabitsUITests/testCompletionThenRelaunch", args)
+                bundle = Path(args[-1])
+                bundle.mkdir()
+                (bundle / "Info.plist").touch()
+            return 0
+
+        with TemporaryDirectory() as temporary:
+            scratch = Path(temporary)
+            output = scratch / "proof"
+            with (patch.object(reference.apple, "_invoke", side_effect=invoke),
+                  patch.object(reference.apple, "_destination",
+                               return_value=(dict(RUNTIME, identifier="18.6"), "iPhone15")),
+                  patch.object(reference.reference, "_log", side_effect=record),
+                  patch.object(reference, "_saved_title_diagnostic", return_value={"status": "observed"}),
+                  patch.object(reference, "replay", return_value="pass") as replay):
+                with self.assertRaises(RuntimeError) as error:
+                    reference.run(scratch / "HabitTracker.app", output, scratch, 1)
+            self.assertIs(error.exception, first_error)
+            self.assertTrue((output / "save/install-placement.json").is_file())
+            self.assertFalse((output / "save/tests.json").exists())
+            self.assertTrue((output / "completion/tests.json").is_file())
+            self.assertFalse((output / "result.json").exists())
+            self.assertEqual(replay.call_count, 1)
+        self.assertEqual(lifecycle, [
+            ("create", DEVICE), ("install", DEVICE), ("delete", DEVICE),
+            ("create", OTHER), ("install", OTHER), ("test", OTHER), ("delete", OTHER),
+        ])
 
     def test_unresponsive_app_registry_stops_before_install(self):
         for exit_code in (None, 1):
