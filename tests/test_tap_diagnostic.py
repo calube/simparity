@@ -7,6 +7,32 @@ from uuid import uuid4
 from simparity import collect, diagnose_taps
 
 
+class RemountTapDiagnosticTests(unittest.TestCase):
+    def test_instrumentation_keeps_existing_remount_actions(self):
+        more_views = collect.ROOT / "experiments/cohort2/MoreViews.swift"
+        imports = b"import Foundation\nimport OSLog\n"
+        original = imports + more_views.read_bytes()
+        source = diagnose_taps.instrument_remount(original)
+        self.assertEqual(source.count(b"mounted.toggle()"), 1)
+        self.assertEqual(source.count(b"appearances += 1"), 1)
+        self.assertLess(source.index(b"mounted.toggle()"), source.index(b"simparity.remount.toggle"))
+        self.assertLess(source.index(b"appearances += 1"), source.index(b"simparity.remount.appear"))
+        self.assertEqual(more_views.read_bytes(), original.removeprefix(imports))
+        with self.assertRaisesRegex(ValueError, "Remount instrumentation site changed"):
+            diagnose_taps.instrument_remount(original.replace(b"mounted.toggle()", b"mounted = true"))
+
+    def test_remount_uses_the_full_tap_inventory_and_retry_controls(self):
+        results, messages = observations("duplicate")
+        results["testAppearanceOnRemount"] = "fail"
+        validated = diagnose_taps.validate(results, messages, "duplicate", trace_remount=True)
+        self.assertEqual(validated["lifecycle.appearanceOnRemount"], "fail")
+        with self.assertRaisesRegex(ValueError, "Negative control missed"):
+            diagnose_taps.validate(results, {}, "duplicate", trace_remount=True)
+        results.pop("testAppearanceOnRemount")
+        with self.assertRaisesRegex(ValueError, "Incomplete tap diagnostic"):
+            diagnose_taps.validate(results, messages, "duplicate", trace_remount=True)
+
+
 def observations(variant):
     results = {test.rsplit("/", 1)[-1]: "pass" for test in diagnose_taps.SELECTORS.values()}
     messages = {}
@@ -29,7 +55,8 @@ class TapDiagnostic(unittest.TestCase):
         scored, comparison = remainder.split("\n  compare-cohort2:\n", 1)
         self.assertIn("runs-on: macos-15\n", diagnostic)
         self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", diagnostic)
-        self.assertIn("python3 -m simparity.diagnose_taps --require-arm64 --out runs/apple-tap-diagnostic", diagnostic)
+        self.assertIn("python3 -m simparity.diagnose_taps --require-arm64 --out runs/apple-tap-diagnostic --trace-remount",
+                      diagnostic)
         self.assertIn("if: always()", diagnostic)
         self.assertIn("name: apple-tap-diagnostic", diagnostic)
         self.assertIn("needs: [harness, apple-tap-diagnostic]", scored)

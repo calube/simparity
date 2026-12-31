@@ -207,7 +207,7 @@ jobs:
         run: |
           python3 experiments/cohort2/extend.py runs/tap-fixture
           cd runs/tap-fixture
-          python3 -m simparity.diagnose_taps --require-arm64 --out runs/apple-tap-diagnostic
+          python3 -m simparity.diagnose_taps --require-arm64 --out runs/apple-tap-diagnostic --trace-remount
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
