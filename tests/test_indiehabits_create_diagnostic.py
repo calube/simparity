@@ -62,7 +62,13 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
         self.assertIn("trial: [1, 2, 3]", job)
         self.assertIn('--trial "$TRIAL"', job)
         self.assertIn("name: indiehabits-reduced-apple-${{ matrix.trial }}", job)
-        self.assertNotIn("indiehabits-reduced-apple", workflow.split("\n  compare-indiehabits:\n", 1)[1])
+        self.assertIn('--touch-delivery --trial "$TRIAL"', job)
+        self.assertIn("name: indiehabits-touch-delivery-apple-${{ matrix.trial }}", job)
+        self.assertEqual(job.count("if: always()"), 2)
+        self.assertNotIn("\n  indiehabits-touch-delivery-apple:\n", workflow)
+        comparison = workflow.split("\n  compare-indiehabits:\n", 1)[1]
+        self.assertNotIn("indiehabits-reduced-apple", comparison)
+        self.assertNotIn("indiehabits-touch-delivery-apple", comparison)
 
     def test_replay_distinguishes_create_assertion_from_setup_failure(self):
         control, navigation, simultaneous = diagnostic.METHODS

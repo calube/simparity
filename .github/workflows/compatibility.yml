@@ -616,39 +616,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  indiehabits-touch-delivery-apple:
-    name: Observe UIKit Create touch delivery on Apple
-    needs: harness
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'codex/simparity-indiehabits-native-smoke' &&
-      github.event.pull_request.draft
-    runs-on: macos-15-intel
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
-    timeout-minutes: 95
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
-      - name: Collect the three unscored gesture cases with a UIKit button
-        run: |
-          python3 -m simparity.diagnose_indiehabits_create --touch-delivery --trial 1 \
-            --out runs/external/indiehabits-touch-delivery-apple
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: indiehabits-touch-delivery-apple
-          path: runs/external/indiehabits-touch-delivery-apple
-          if-no-files-found: error
-          retention-days: 14
-
   indiehabits-reduced-apple:
-    name: Collect the reduced Create gesture fixture on Apple, trial ${{ matrix.trial }}
+    name: Compare SwiftUI and UIKit Create on one Apple worker, trial ${{ matrix.trial }}
     needs: harness
     if: >-
       github.event_name == 'pull_request' &&
@@ -671,17 +640,39 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Collect one unscored repetition on a fresh simulator
+      - name: Collect both unscored controls on separate simulators
         env:
           TRIAL: ${{ matrix.trial }}
         run: |
-          python3 -m simparity.diagnose_indiehabits_create --trial "$TRIAL" \
-            --out runs/external/indiehabits-reduced-apple
+          collect_swiftui() {
+            python3 -m simparity.diagnose_indiehabits_create --trial "$TRIAL" \
+              --out runs/external/indiehabits-reduced-apple
+          }
+          collect_uikit() {
+            python3 -m simparity.diagnose_indiehabits_create --touch-delivery --trial "$TRIAL" \
+              --out runs/external/indiehabits-touch-delivery-apple
+          }
+          status=0
+          if [ "$TRIAL" = 2 ]; then
+            collect_uikit || status=$?
+            collect_swiftui || status=$?
+          else
+            collect_swiftui || status=$?
+            collect_uikit || status=$?
+          fi
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: indiehabits-reduced-apple-${{ matrix.trial }}
           path: runs/external/indiehabits-reduced-apple
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: indiehabits-touch-delivery-apple-${{ matrix.trial }}
+          path: runs/external/indiehabits-touch-delivery-apple
           if-no-files-found: error
           retention-days: 14
 
