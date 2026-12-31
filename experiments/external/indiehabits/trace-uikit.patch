@@ -1,5 +1,5 @@
 diff --git a/isim/frameworks/UIKit/UIApplication.m b/isim/frameworks/UIKit/UIApplication.m
-index d0468aabfd04d3aa67eee3ae4d6d8e412d01292b..9278d71461747afdbe6a2af313756ad182266ce2 100644
+index d0468aabfd04d3aa67eee3ae4d6d8e412d01292b..4d36c361c952be18fb236e85ec630dfe4824a536 100644
 --- a/isim/frameworks/UIKit/UIApplication.m
 +++ b/isim/frameworks/UIKit/UIApplication.m
 @@ -948,2 +948,5 @@ static UIEvent *cur_event;
@@ -49,13 +49,26 @@ index d0468aabfd04d3aa67eee3ae4d6d8e412d01292b..9278d71461747afdbe6a2af313756ad1
          }
 +        NSLog(@"simparity.touch end admitted_recognizers=%lu", (unsigned long)cur_gestures.count);
      }
-@@ -1174,2 +1201,9 @@ static void handle_touch(const struct isim_event *ev) {
-     }
+@@ -1167,2 +1194,3 @@ static void handle_touch(const struct isim_event *ev) {
+     if (phase == UITouchPhaseBegan && toView) [v touchesBegan:set withEvent:e];
++    BOOL simparityForcedCancellation = NO;
+     for (UIGestureRecognizer *g in [cur_gestures copy]) {
+@@ -1172,3 +1200,18 @@ static void handle_touch(const struct isim_event *ev) {
+         [g _isim_setLastEvent:e];
++        BOOL forceCreateCancellation = phase == UITouchPhaseEnded && t == cur_touch
++            && g == simparityCreateAncestor && !g._isim_takesControlTaps && !g.cancelsTouchesInView;
++        if (forceCreateCancellation) {
++            g.cancelsTouchesInView = YES;
++            simparityForcedCancellation = g.cancelsTouchesInView;
++        }
+         [g _isim_touch:t phase:phase event:e];
++        if (forceCreateCancellation) g.cancelsTouchesInView = NO;
++    }
 +    if (phase == UITouchPhaseEnded && t == cur_touch && simparityCreatePress) {
-+        NSLog(@"simparity.delivery notifications=%lu cancels=%d cancelled=%d view_ended=%d",
-+              (unsigned long)simparityCreateNotifications, simparityCreateAncestor.cancelsTouchesInView,
-+              touch_cancelled, !touch_cancelled && toView);
++        NSLog(@"simparity.delivery notifications=%lu cancels=%d cancelled=%d view_ended=%d forced=%d",
++              (unsigned long)simparityCreateNotifications,
++              simparityForcedCancellation || simparityCreateAncestor.cancelsTouchesInView,
++              touch_cancelled, !touch_cancelled && toView, simparityForcedCancellation);
 +        simparityCreatePress = NO;
 +        simparityCreateAncestor = nil;
-+    }
-     if (!touch_cancelled && toView) {
+     }

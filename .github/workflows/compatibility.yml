@@ -714,7 +714,7 @@ jobs:
           path: runs/external/IndieHabits-sdk/*.log
           if-no-files-found: warn
           retention-days: 14
-      - name: Trace unscored Linux Create touch delivery
+      - name: Test unscored Linux Create touch cancellation
         id: linux-create
         if: >-
           github.event_name == 'pull_request' &&
@@ -727,13 +727,13 @@ jobs:
           python3 -m simparity.diagnose_indiehabits_create_linux \
             --runtime runs/external/IndieHabits-sdk/runtime --tools .tools \
             --routing-source runs/external/IndieHabits-sdk-source \
-            --out runs/external/indiehabits-linux-create-delivery
+            --out runs/external/indiehabits-linux-create-cancellation
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.linux-create.outcome == 'success' || steps.linux-create.outcome == 'failure'
         continue-on-error: true
         with:
-          name: indiehabits-linux-create-delivery
-          path: runs/external/indiehabits-linux-create-delivery
+          name: indiehabits-linux-create-cancellation
+          path: runs/external/indiehabits-linux-create-cancellation
           if-no-files-found: error
           retention-days: 14
 

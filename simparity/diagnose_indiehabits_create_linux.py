@@ -22,7 +22,7 @@ PROCESS = r"^.*?\bCountertop\[(\d+):[\da-fA-F]+\] "
 KEYBOARD = re.compile(PROCESS + r"isim: keyboard (shown \([^\n]+\)|hidden)$", re.MULTILINE)
 ROUTING = re.compile(PROCESS + r"simparity\.touch (.+)$", re.MULTILINE)
 DELIVERY = re.compile(PROCESS + r"simparity\.delivery notifications=(\d+) cancels=([01]) "
-                      r"cancelled=([01]) view_ended=([01])$", re.MULTILINE)
+                      r"cancelled=([01]) view_ended=([01])(?: forced=([01]))?$", re.MULTILINE)
 ROUTING_BEGIN = re.compile(r"begin x=(-?[0-9.]+) y=(-?[0-9.]+) hit=(\S+) control=(\S+)")
 ROUTING_TAP = re.compile(r"(admitted|excluded|overridden) view=(\S+) tap=(\S+) above_control=([01])")
 ROUTING_END = re.compile(r"end admitted_recognizers=(\d+)")
@@ -127,9 +127,12 @@ def replay_routing(log: str, scope: str) -> dict:
         collect.require(len(delivery) == body.count("simparity.delivery ") == 1, "Missing or ambiguous delivery trace")
         event, = delivery
         collect.require(event[1] == pid and event.start() >= hidden.end() + events[-1].end()
-                        and (event[4], event[5]) != ("1", "1"), "Inconsistent delivery trace")
+                        and (event[4], event[5]) != ("1", "1")
+                        and (event[6], event[3]) != ("1", "0"), "Inconsistent delivery trace")
         result["delivery"] = {"notifications": int(event[2]), "cancels": event[3] == "1",
                               "cancelled": event[4] == "1", "view_ended": event[5] == "1"}
+        if event[6] is not None:
+            result["delivery"]["forced"] = event[6] == "1"
     return result
 
 
@@ -141,6 +144,12 @@ def validate_admission(route: dict, scope: str) -> None:
                     and route["excluded"] == []
                     and route["admitted"] == ([] if scope == "content" else [ancestor])
                     and route.get("overridden", []) == ([ancestor] if scope == "navigation" else []), message)
+
+
+def validate_cancellation(delivery: dict, scope: str) -> None:
+    forced = scope == "navigation"
+    collect.require(delivery.get("forced") is forced and delivery.get("cancels") is forced,
+                    "Unexpected Create cancellation assignment")
 
 
 def run(runtime: Path, tools: Path, output: Path, *, routing_source: Path | None = None) -> dict:
@@ -161,7 +170,7 @@ def run(runtime: Path, tools: Path, output: Path, *, routing_source: Path | None
     if routing_source is None:
         _collect(runtime, output, env, report)
     else:
-        report["kind"] = "indiehabits-linux-create-delivery"
+        report["kind"] = "indiehabits-linux-create-cancellation"
         collect.write(path, report)
         with TemporaryDirectory(prefix="simparity-linux-routing-") as scratch:
             measured, trace = trace_uikit.instrument(routing_source, runtime, Path(scratch), output, env)
@@ -215,6 +224,7 @@ def _collect(runtime: Path, output: Path, env: dict, report: dict) -> None:
                         route = replay_routing((folder / "xctest.log").read_text(errors="replace"), scope)
                         validate_admission(route, scope)
                         collect.require("delivery" in route, "Missing Create touch delivery trace")
+                        validate_cancellation(route["delivery"], scope)
                         observation["routing"] = route
                     sample[scope] = observation
                 except (OSError, ValueError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:

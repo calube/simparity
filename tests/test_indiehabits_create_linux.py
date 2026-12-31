@@ -95,6 +95,14 @@ class CreateGestureLinuxReplayTests(unittest.TestCase):
         cancelled = "simparity.delivery notifications=1 cancels=1 cancelled=1 view_ended=0"
         route = candidate.replay_routing(render([begin, overridden, admitted, end, dismiss, cancelled]), "navigation")
         self.assertEqual(route["delivery"], {"notifications": 1, "cancels": True, "cancelled": True, "view_ended": False})
+        forced = cancelled + " forced=1"
+        forced_log = render([begin, overridden, admitted, end, dismiss, forced])
+        route = candidate.replay_routing(forced_log, "navigation")
+        self.assertEqual(route["delivery"], {
+            "notifications": 1, "cancels": True, "cancelled": True, "view_ended": False, "forced": True,
+        })
+        with self.assertRaisesRegex(ValueError, "delivery trace"):
+            candidate.replay_routing(forced_log.replace("cancels=1", "cancels=0"), "navigation")
         for invalid in ([delivered, begin, admitted, end], [begin, admitted, end, delivered, delivered],
                         [begin, admitted, end, delivered.replace("cancelled=0", "cancelled=1")]):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "delivery trace"):
@@ -126,6 +134,15 @@ class CreateGestureLinuxReplayTests(unittest.TestCase):
                                ("content", {"overridden": []})):
             with self.subTest(scope=scope, changes=changes), self.assertRaisesRegex(ValueError, "admission"):
                 candidate.validate_admission(dict(route, **changes), scope)
+
+    def test_cancellation_experiment_requires_proof_of_the_assigned_arm(self):
+        for scope in ("content", "navigation", "simultaneous"):
+            expected = scope == "navigation"
+            with self.subTest(scope=scope):
+                candidate.validate_cancellation({"cancels": expected, "forced": expected}, scope)
+                for delivery in ({}, {"cancels": expected}, {"cancels": expected, "forced": not expected}):
+                    with self.assertRaisesRegex(ValueError, "cancellation assignment"):
+                        candidate.validate_cancellation(delivery, scope)
 
     def test_incomplete_read_keeps_add_evidence_without_scoring_it(self):
         with TemporaryDirectory() as temp:
