@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -24,7 +25,7 @@ SELECTORS = tuple(f"CountertopUITests/CreateGestureUITests/{method}" for method 
 ASSERTION = "XCTAssertTrue failed - create.navigationButton"
 
 
-def prepare(project: Path) -> dict[str, str]:
+def prepare(project: Path, *, touch_delivery: bool = False) -> dict[str, str]:
     shutil.copytree(collect.ROOT / "Countertop", project)
     sources = {
         "Countertop/CountertopApp.swift": "CreateGestureApp.swift",
@@ -32,7 +33,24 @@ def prepare(project: Path) -> dict[str, str]:
     }
     for destination, source in sources.items():
         shutil.copyfile(FIXTURES / source, project / destination)
+    if touch_delivery:
+        path = project / "Countertop/CountertopApp.swift"
+        original = path.read_bytes()
+        button, sizing = b'trailing: Button("Create") {', b'}.disabled(title.isEmpty))'
+        collect.require(original.count(button) == original.count(sizing) == 1,
+                        "The reduced Create toolbar fixture changed")
+        instrumented = original.replace(button, b"trailing: CreateTouchProbe(scope: scope, enabled: !title.isEmpty) {")
+        path.write_bytes(instrumented.replace(sizing, b"}.fixedSize())") + b"\n"
+                         + (FIXTURES / "CreateTouchProbe.swift").read_bytes())
     return {path: collect.digest((project / path).read_bytes()) for path in sources}
+
+
+def touch_phases(trace: bytes, scope: str) -> list[str]:
+    phases = re.findall(rb"(?:^| )create\.touch\.(began|ended|cancelled) scope="
+                       + re.escape(scope.encode()) + rb"$", trace, re.MULTILINE)
+    collect.require(phases in ([b"began", b"ended"], [b"began", b"cancelled"]),
+                    f"Incomplete Create touch delivery: {scope}")
+    return [phase.decode() for phase in phases]
 
 
 def validate(results: dict, failures: dict) -> None:
@@ -45,7 +63,7 @@ def validate(results: dict, failures: dict) -> None:
                         "Create diagnostic stopped before its button assertion")
 
 
-def run(out: Path, *, trial: int | None = None) -> dict:
+def run(out: Path, *, trial: int | None = None, touch_delivery: bool = False) -> dict:
     collect.require(platform.system() == "Darwin" and platform.machine() == reference.REFERENCE_ARCHITECTURE,
                     "Create diagnostic requires the pinned native reference architecture")
     collect.require(trial is None or trial in TRIALS, "Unexpected Create diagnostic trial")
@@ -59,11 +77,13 @@ def run(out: Path, *, trial: int | None = None) -> dict:
               "profile": profile, "samples": {}}
     if trial is not None:
         report.update(kind="indiehabits-create-gesture-trial", trial=trial)
+    if touch_delivery:
+        report["kind"] = "indiehabits-create-touch-delivery"
     ledger = out / "diagnostic.json"
     devices = set()
     with TemporaryDirectory(prefix="simparity-create-") as scratch:
         project = Path(scratch) / "Countertop"
-        report["fixture"] = prepare(project)
+        report["fixture"] = prepare(project, touch_delivery=touch_delivery)
         collect.write(ledger, report)
         for trial_number in trials:
             folder = out / str(trial_number)
@@ -83,6 +103,8 @@ def run(out: Path, *, trial: int | None = None) -> dict:
                 actions = trace.count(f"create.action scope={scope}".encode())
                 collect.require(dismissals >= 1, "Missing Create diagnostic keyboard gesture trace")
                 traces[scope] = {"dismissals": dismissals, "create_actions": actions}
+                if touch_delivery:
+                    traces[scope]["touches"] = touch_phases(trace, scope)
             report["samples"][str(trial_number)] = {
                 "results": observed,
                 "gestures": traces,
@@ -99,9 +121,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--trial", type=int, choices=TRIALS)
+    parser.add_argument("--touch-delivery", action="store_true")
     args = parser.parse_args()
     try:
-        run(args.out, trial=args.trial)
+        run(args.out, trial=args.trial, touch_delivery=args.touch_delivery)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"Incomplete Create diagnostic: {error}", file=sys.stderr)
         return 2

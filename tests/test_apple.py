@@ -223,6 +223,25 @@ class SimulatorRun(unittest.TestCase):
                          "simparity.counter.appear count=0\n")
         self.assertEqual([cmd[2] for cmd in self.calls[-3:]], ["spawn", "shutdown", "delete"])
 
+    def test_rejected_diagnostic_keeps_trace_without_masking_the_error(self):
+        self.code = 65
+        self.data = report(case(status="Failed", messages=['failed: caught error: "fieldUnavailable"']))
+
+        def failed_trace(args, **kwargs):
+            if args[:3] == ["xcrun", "simctl", "spawn"]:
+                self.calls.append(args)
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+            return self.command(args, **kwargs)
+
+        for exporter, expected in ((self.command, "simparity.counter.appear count=0\n"), (failed_trace, "")):
+            with self.subTest(exporter=exporter.__name__), patch.object(subprocess, "run", side_effect=exporter):
+                out = self.project / exporter.__name__
+                with self.assertRaisesRegex(RuntimeError, "Non-assertion failure in XCResult: .*fieldUnavailable"):
+                    apple.run(self.project, out, "iPhone 15", 18, capture_counter_trace=True)
+                self.assertEqual((out / "counter-trace.log").read_text(), expected)
+                self.assertNotIn("failure_messages", collect.read(out / "apple.json"))
+                self.assertEqual([cmd[2] for cmd in self.calls[-3:]], ["spawn", "shutdown", "delete"])
+
     def test_exit_65_without_assertion_invalid(self):
         self.code = 65
         with self.assertRaisesRegex(RuntimeError, "disagree"):

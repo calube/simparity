@@ -9,6 +9,34 @@ from simparity import collect, diagnose_indiehabits_create as diagnostic
 
 
 class IndieHabitsCreateDiagnostic(unittest.TestCase):
+    def test_touch_delivery_fixture_keeps_original_probe_and_test_bytes(self):
+        with TemporaryDirectory() as tmp:
+            stock, touch = (Path(tmp) / name for name in ("stock", "touch"))
+            stock_hashes = diagnostic.prepare(stock)
+            touch_hashes = diagnostic.prepare(touch, touch_delivery=True)
+            app = "Countertop/CountertopApp.swift"
+            test = "CountertopUITests/CountertopUITests.swift"
+            self.assertEqual(stock_hashes[test], touch_hashes[test])
+            self.assertNotEqual(stock_hashes[app], touch_hashes[app])
+            self.assertIn(b"trailing: Button(\"Create\")", (stock / app).read_bytes())
+            self.assertIn(b"trailing: CreateTouchProbe(", (touch / app).read_bytes())
+            self.assertEqual((stock / test).read_bytes(), (touch / test).read_bytes())
+
+    def test_touch_observation_distinguishes_cancelled_ended_and_missing(self):
+        trace = (b"create.touch.began scope=navigation\n"
+                 b"create.touch.ended scope=content\n"
+                 b"create.touch.cancelled scope=navigation\n")
+        self.assertEqual(diagnostic.touch_phases(trace, "navigation"), ["began", "cancelled"])
+        self.assertEqual(diagnostic.touch_phases(trace.replace(b"cancelled", b"ended"), "navigation"),
+                         ["began", "ended"])
+        for incomplete in (
+            b"create.touch.began scope=navigation\n",
+            b"create.touch.cancelled scope=navigation\n",
+            trace + b"create.touch.ended scope=navigation\n",
+        ):
+            with self.subTest(trace=incomplete), self.assertRaisesRegex(ValueError, "Incomplete Create touch delivery"):
+                diagnostic.touch_phases(incomplete, "navigation")
+
     def test_workflow_collects_the_reduced_apple_probe_only_on_the_draft(self):
         workflow = (collect.ROOT / ".github/workflows/compatibility.yml").read_text()
         _, header, remainder = workflow.partition("\n  indiehabits-reduced-apple:\n")
