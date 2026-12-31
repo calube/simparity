@@ -121,8 +121,12 @@ def _trace_create(form: bytes, preferences: bytes) -> tuple[bytes, bytes]:
     form = form.replace(b"import SwiftUI\n", b"import SwiftUI\nimport OSLog\n", 1)
     form = insert_log(form, b"                    onAdd()\n", "create.action", before=True)
     form = insert_log(form, b"                    dismiss()\n", "create.on-add-returned", before=True)
-    form = insert_log(form, b"            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), "
-                           b"to: nil, from: nil, for: nil)\n", "create.keyboard-dismiss", before=True)
+    dismiss_action = (b"            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), "
+                      b"to: nil, from: nil, for: nil)\n")
+    form = insert_log(form, dismiss_action, "create.keyboard-dismiss", before=True)
+    logged_action = dismiss_action.replace(b"UIApplication.shared", b"let dismissalHandled = UIApplication.shared", 1)
+    form = form.replace(dismiss_action, logged_action, 1)
+    form = insert_log(form, logged_action, r"create.responder-action-handled=\(dismissalHandled, privacy: .public)")
     preferences = preferences.replace(b"import Foundation\n", b"import Foundation\nimport OSLog\n", 1)
     preferences = insert_log(preferences, b"        if let data = data(forKey: UserDefaults.habitsKey) {\n",
                              "create.preferences-load", before=True)

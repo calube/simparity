@@ -24,13 +24,17 @@ class IndieHabitsAppGestureTests(unittest.TestCase):
         self.assertIn(STOCK, traced_form)
         self.assertNotIn(CANDIDATE, traced_form)
         for original, traced in ((form, traced_form), (preferences, traced_preferences)):
-            self.assertEqual(
-                b"".join(line for line in traced.splitlines(keepends=True)
-                         if b"import OSLog" not in line and b"Logger(subsystem:" not in line),
-                original,
-            )
+            without_logs = b"".join(line for line in traced.splitlines(keepends=True)
+                                    if b"import OSLog" not in line and b"Logger(subsystem:" not in line)
+            self.assertEqual(without_logs.replace(b"let dismissalHandled = ", b"", 1), original)
         self.assertLess(traced_form.index(b'"create.action"'), traced_form.index(b'onAdd()'))
         self.assertLess(traced_form.index(b'onAdd()'), traced_form.index(b'"create.on-add-returned"'))
+        before = traced_form.index(b'"create.keyboard-dismiss"')
+        dispatch = traced_form.index(b'let dismissalHandled = UIApplication.shared.sendAction(')
+        after = traced_form.index(br'create.responder-action-handled=\(dismissalHandled, privacy: .public)')
+        self.assertLess(before, dispatch)
+        self.assertLess(dispatch, after)
+        self.assertEqual(traced_form.count(b'UIApplication.shared.sendAction('), 1)
         write = traced_preferences.index(b'set(encodedData, forKey: UserDefaults.habitsKey)')
         self.assertLess(traced_preferences.index(b'"create.preferences-set"'), write)
         self.assertLess(write, traced_preferences.index(b'"create.preferences-set-returned"'))
