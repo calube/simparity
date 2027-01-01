@@ -41,6 +41,21 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
             with self.subTest(trace=incomplete), self.assertRaisesRegex(ValueError, "Incomplete Create touch delivery"):
                 diagnostic.touch_phases(incomplete, "navigation")
 
+    def test_window_relative_touch_geometry_is_only_in_the_uikit_fixture(self):
+        with TemporaryDirectory() as temp:
+            swiftui = Path(temp) / "swiftui"
+            uikit = Path(temp) / "uikit"
+            diagnostic.prepare(swiftui)
+            diagnostic.prepare(uikit, touch_delivery=True)
+            app = "Countertop/CountertopApp.swift"
+            self.assertNotIn("create.touch.geometry", (swiftui / app).read_text())
+            source = (uikit / app).read_text()
+            self.assertIn("create.touch.geometry", source)
+            self.assertLess(source.index("super.touchesBegan(touches, with: event)"),
+                            source.index("create.touch.geometry"))
+            self.assertIn("touch.location(in: window)", source)
+            self.assertIn("convert(bounds, to: window)", source)
+
     def test_workflow_collects_the_reduced_apple_probe_only_on_the_draft(self):
         workflow = (collect.ROOT / ".github/workflows/compatibility.yml").read_text()
         _, header, remainder = workflow.partition("\n  indiehabits-reduced-apple:\n")

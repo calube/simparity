@@ -30,6 +30,12 @@ private final class CreateTouchButton: UIButton {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         trace.notice("create.touch.began scope=\(self.scope.rawValue, privacy: .public)")
         super.touchesBegan(touches, with: event)
+        if let window, touches.count == 1, let touch = touches.first {
+            let frame = NSStringFromCGRect(convert(bounds, to: window))
+            let point = NSStringFromCGPoint(touch.location(in: window))
+            let viewport = NSStringFromCGRect(window.frame)
+            trace.notice("create.touch.geometry scope=\(self.scope.rawValue, privacy: .public) frame=\(frame, privacy: .public) point=\(point, privacy: .public) window=\(viewport, privacy: .public)")
+        }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
