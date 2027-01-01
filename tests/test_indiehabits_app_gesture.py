@@ -41,6 +41,24 @@ class IndieHabitsAppGestureTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "exactly one"):
             reference._trace_create(form, preferences + preferences)
 
+    def test_title_focus_trace_observes_only_title_editing_without_changing_the_field(self):
+        field = (b'                TextField(isEditing ? habit.title : '
+                 b'"What do you want to get better at?", text: $habit.title)\n')
+        form = b"import SwiftUI\nimport OSLog\n" + field + b"                    .padding()\n" + STOCK
+        traced = reference._trace_title_focus(form)
+        start = traced.index(b"                    .onReceive(")
+        end = traced.index(b"                    .padding()")
+        observers = traced[start:end]
+        self.assertIn(b"UITextField.textDidBeginEditingNotification", observers)
+        self.assertIn(b"UITextField.textDidEndEditingNotification", observers)
+        self.assertIn(b"create.title-focus-began", observers)
+        self.assertIn(b"create.title-focus-ended", observers)
+        self.assertEqual(observers.count(b'field.placeholder == "What do you want to get better at?"'), 2)
+        self.assertNotIn(b"becomeFirstResponder", observers)
+        self.assertEqual((traced[:start] + traced[end:]).replace(b"import UIKit\n", b""), form)
+        with self.assertRaisesRegex(RuntimeError, "exactly one title field"):
+            reference._trace_title_focus(form + field)
+
     def test_diagnostic_keeps_source_fixed_and_retains_later_trials(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

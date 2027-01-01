@@ -136,7 +136,33 @@ def _trace_create(form: bytes, preferences: bytes) -> tuple[bytes, bytes]:
     return form, preferences
 
 
-def run_gesture_diagnostic(checkout: Path, output: Path, *, trace_create: bool = False) -> dict:
+def _trace_title_focus(form: bytes) -> bytes:
+    title = b'"What do you want to get better at?"'
+    field = (b'                TextField(isEditing ? habit.title : ' + title
+             + b', text: $habit.title)\n')
+    if form.count(field) != 1 or form.count(b"import OSLog\n") != 1:
+        raise RuntimeError("Expected exactly one title field in the IndieHabits trace")
+    trace = indiehabits_journeys_apple.CREATE_TRACE_SUBSYSTEM.encode()
+    observers = b""
+    for phase, notification in ((b"began", b"textDidBeginEditingNotification"),
+                                (b"ended", b"textDidEndEditingNotification")):
+        observers += (
+            b"                    .onReceive(NotificationCenter.default.publisher(for: UITextField."
+            + notification + b")) { event in\n"
+            b"                        guard let field = event.object as? UITextField, "
+            b"field.placeholder == " + title + b" else { return }\n"
+            b'                        Logger(subsystem: "' + trace + b'", category: "create")'
+            b'.notice("create.title-focus-' + phase + b'")\n'
+            b"                    }\n"
+        )
+    return form.replace(b"import OSLog\n", b"import OSLog\nimport UIKit\n", 1).replace(
+        field, field + observers, 1
+    )
+
+
+def run_gesture_diagnostic(checkout: Path, output: Path, *, trace_create: bool = False,
+                           trace_title_focus: bool = False) -> dict:
+    trace_create = trace_create or trace_title_focus
     checkout, output = checkout.resolve(), output.resolve()
     if output.is_relative_to(checkout):
         raise RuntimeError("IndieHabits evidence must be outside the source checkout")
@@ -145,7 +171,9 @@ def run_gesture_diagnostic(checkout: Path, output: Path, *, trace_create: bool =
     ledger = output / "diagnostic.json"
     report = {"kind": "indiehabits-app-gesture-diagnostic", "paired": False, "complete": False,
               "source": PIN["revision"], "source_sha256": identity[0], "samples": {}}
-    if trace_create:
+    if trace_title_focus:
+        report["kind"] = "indiehabits-title-focus-trace"
+    elif trace_create:
         report["kind"] = "indiehabits-original-create-trace"
     collect.write(ledger, report)
     inventory = PIN["build_output"]
@@ -162,6 +190,8 @@ def run_gesture_diagnostic(checkout: Path, output: Path, *, trace_create: bool =
             preferences = Path("HabitTracker/Habit.swift")
             original_preferences = (source / preferences).read_bytes()
             modified, traced_preferences = _trace_create(before, original_preferences)
+            if trace_title_focus:
+                modified = _trace_title_focus(modified)
             (source / preferences).write_bytes(traced_preferences)
             report["traced_preferences"] = {"path": preferences.as_posix(),
                                             "before_sha256": collect.digest(original_preferences),
@@ -220,10 +250,12 @@ def main() -> int:
     mode.add_argument("--journey-trial", type=int, choices=(1, 2, 3))
     mode.add_argument("--gesture-diagnostic", action="store_true")
     mode.add_argument("--create-trace-diagnostic", action="store_true")
+    mode.add_argument("--title-focus-diagnostic", action="store_true")
     args = parser.parse_args()
     try:
-        if args.gesture_diagnostic or args.create_trace_diagnostic:
-            result = run_gesture_diagnostic(args.checkout, args.out, trace_create=args.create_trace_diagnostic)
+        if args.gesture_diagnostic or args.create_trace_diagnostic or args.title_focus_diagnostic:
+            result = run_gesture_diagnostic(args.checkout, args.out, trace_create=args.create_trace_diagnostic,
+                                            trace_title_focus=args.title_focus_diagnostic)
             return 0 if result["complete"] else 2
         result = run(args.checkout, args.out, journey_trial=args.journey_trial)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as error:
