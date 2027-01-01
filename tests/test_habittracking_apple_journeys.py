@@ -38,6 +38,7 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
         installed_apps = []
         test_builds = []
         test_runs = []
+        selectors = []
 
         def invoke(args, **unused):
             if args[:2] == ["xcodebuild", "-version"]:
@@ -97,6 +98,7 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
             if args[:2] in (["xcodebuild", "test"], ["xcodebuild", "test-without-building"]):
                 self.assertEqual(args[1], "test-without-building")
                 test_runs.append(timeout)
+                selectors.append(args[args.index("-resultBundlePath") + 1].parent.name)
                 self.assertEqual(args[args.index("-derivedDataPath") + 1], test_builds[0])
                 self.assertIn(f"MODULE_CACHE_DIR={derived_dirs[-1].parent / 'ModuleCache.noindex'}", args)
                 self.assertNotIn(args[args.index("-derivedDataPath") + 1], derived_dirs)
@@ -123,6 +125,8 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
             self.assertEqual(result["trial"], 2)
             self.assertFalse(result["paired"])
             self.assertEqual(set(result["journeys"]), {"save", "completion"})
+            self.assertEqual(selectors, ["completion", "save"])
+            self.assertEqual(collect.read(folder / "journey-order.json"), selectors)
             for arm in result["journeys"].values():
                 self.assertEqual(arm["result"], "pass")
         self.assertEqual(installs, [UDID, OTHER])
@@ -131,7 +135,7 @@ class HabitTrackingAppleJourneysTests(unittest.TestCase):
         self.assertEqual(build_timeouts, [600])
         self.assertEqual(installed_apps, [derived_dirs[0] / "Build/Products/Debug-iphonesimulator/HabitTracking.app"] * 2)
         self.assertEqual(len(test_builds), 1)
-        self.assertEqual(test_runs, [800, 900])
+        self.assertEqual(test_runs, [800, 800])
 
     def test_terminal_migration_failure_stops_before_install(self):
         commands = []

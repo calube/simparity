@@ -157,6 +157,10 @@ def run(checkout: Path, output: Path, trial: int) -> dict:
     listing = apple._invoke(["xcrun", "simctl", "list", "--json"], timeout=240)
     runtime, model = apple._destination(json.loads(listing.stdout), external_apple.DEVICE, 18,
                                         runtime_pin=external_apple.REFERENCE_RUNTIME)
+    # Use the same two journeys to distinguish a second-device install stall
+    # from a problem specific to Completion.
+    order = tuple(reversed(METHODS)) if trial == 2 else tuple(METHODS)
+    collect.write(output / "journey-order.json", order)
     outcomes = {}
     errors = []
     with tempfile.TemporaryDirectory(prefix="simparity-habittracking-apple-") as scratch:
@@ -199,9 +203,10 @@ def run(checkout: Path, output: Path, trial: int) -> dict:
         # journey's existing XCTest watchdog and keep the second launch independent.
         host_attempted = False
         host_ready = False
+        host_build_seconds = 0
 
         def run_test(evidence: Path, journey: str, device: str, bundle: Path) -> int:
-            nonlocal host_attempted, host_ready
+            nonlocal host_attempted, host_ready, host_build_seconds
             args = [
                 "-project", work / "host/Countertop.xcodeproj", "-scheme", "Countertop",
                 "-destination", f"platform=iOS Simulator,id={device}",
@@ -217,12 +222,16 @@ def run(checkout: Path, output: Path, trial: int) -> dict:
                 code = external_apple._log(
                     ["xcodebuild", "build-for-testing", *args], evidence / "test-build.log", remaining
                 )
-                remaining -= math.ceil(time.monotonic() - started_build)
+                host_build_seconds = math.ceil(time.monotonic() - started_build)
                 if code:
                     raise RuntimeError("HabitTracking test host did not build")
+                remaining -= host_build_seconds
                 if remaining <= 0:
                     raise RuntimeError("HabitTracking test host exhausted its XCTest budget")
                 host_ready = True
+            elif journey == "save":
+                # Keep Save's original budget even when it runs second.
+                remaining -= host_build_seconds
             return external_apple._log([
                 "xcodebuild", "test-without-building", *args,
                 f"-only-testing:CountertopUITests/{CLASS}/{METHODS[journey]}", "-resultBundlePath", bundle,
@@ -231,7 +240,7 @@ def run(checkout: Path, output: Path, trial: int) -> dict:
         host = work / "host"
         shutil.copytree(external_apple.ROOT / "Countertop", host)
         shutil.copyfile(FIXTURE, host / "CountertopUITests" / FIXTURE.name)
-        for journey in METHODS:
+        for journey in order:
             try:
                 outcomes[journey] = _journey(build_app, run_test, output / journey, journey, runtime, model)
             except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as exc:
