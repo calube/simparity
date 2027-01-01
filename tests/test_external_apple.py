@@ -243,7 +243,8 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         self.assertIn("switches.firstMatch.waitForExistence(timeout: 3), switches.count == 1", helper)
         self.assertEqual(helper.count(".tap()"), 1)
         self.assertIn("appFrame.contains(rowFrame)", helper)
-        self.assertIn("app.coordinate(withNormalizedOffset: CGVector(", helper)
+        self.assertIn("entry.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()", helper)
+        self.assertNotIn("app.coordinate(withNormalizedOffset:", helper)
         self.assertNotIn("entry.firstMatch.tap()", helper)
 
     def test_workflow_retains_reference_after_the_fixed_gates(self):
