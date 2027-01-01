@@ -1,10 +1,13 @@
 """Collect an unscored Apple comparison of navigation and content gesture scopes."""
 
 import argparse
+from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 import platform
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -25,7 +28,30 @@ SELECTORS = tuple(f"CountertopUITests/CreateGestureUITests/{method}" for method 
 ASSERTION = "XCTAssertTrue failed - create.navigationButton"
 
 
-def prepare(project: Path, *, touch_delivery: bool = False) -> dict[str, str]:
+def _suppress_later_resign(source: bytes) -> bytes:
+    title = b'    @State private var title = ""\n'
+    resign = (b'            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), '
+              b'to: nil, from: nil, for: nil)\n')
+    collect.require(source.count(title) == source.count(resign) == 1,
+                    "The reduced Create responder fixture changed")
+    state = b"    @State private var responderControl = CreateResponderControl()\n"
+    handler = b"""            if scope == .navigation && responderControl.didResign {
+                trace.notice("create.responder-skipped scope=navigation")
+                return
+            }
+            let handled = UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                          to: nil, from: nil, for: nil)
+            if scope == .navigation && handled {
+                responderControl.didResign = true
+                trace.notice("create.responder-armed scope=navigation")
+            }
+"""
+    return (source.replace(title, title + state).replace(resign, handler)
+            + b"\nprivate final class CreateResponderControl {\n    var didResign = false\n}\n")
+
+
+def prepare(project: Path, *, touch_delivery: bool = False, suppress_later_resign: bool = False) -> dict[str, str]:
+    collect.require(not (touch_delivery and suppress_later_resign), "Select one Create diagnostic arm")
     shutil.copytree(collect.ROOT / "Countertop", project)
     sources = {
         "Countertop/CountertopApp.swift": "CreateGestureApp.swift",
@@ -42,6 +68,9 @@ def prepare(project: Path, *, touch_delivery: bool = False) -> dict[str, str]:
         instrumented = original.replace(button, b"trailing: CreateTouchProbe(scope: scope, enabled: !title.isEmpty) {")
         path.write_bytes(instrumented.replace(sizing, b"}.fixedSize())") + b"\n"
                          + (FIXTURES / "CreateTouchProbe.swift").read_bytes())
+    if suppress_later_resign:
+        path = project / "Countertop/CountertopApp.swift"
+        path.write_bytes(_suppress_later_resign(path.read_bytes()))
     return {path: collect.digest((project / path).read_bytes()) for path in sources}
 
 
@@ -63,7 +92,40 @@ def validate(results: dict, failures: dict) -> None:
                         "Create diagnostic stopped before its button assertion")
 
 
-def run(out: Path, *, trial: int | None = None, touch_delivery: bool = False) -> dict:
+def _verify_responder_activities(bundle: Path, trace: bytes) -> None:
+    events = re.findall(
+        rb"^([0-9-]{10} [0-9:.]+) .* create\.responder-(armed|skipped) scope=navigation$",
+        trace, re.MULTILINE,
+    )
+    collect.require([name for _, name in events] == [b"armed", b"skipped"],
+                    "Missing ordered Create responder timestamps")
+    # On the pinned UTC runners the compact log and XCResult use the same
+    # wall clock. XCResult stores seconds since 2001-01-01.
+    epoch = datetime(2001, 1, 1)
+    times = [(datetime.fromisoformat(stamp.decode()) - epoch).total_seconds() for stamp, _ in events]
+    uri = (bundle / "database.sqlite3").absolute().as_uri() + "?mode=ro&immutable=1"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            activities = db.execute("""
+                SELECT a.title, a.startTime, a.finishTime
+                FROM Activities a JOIN TestCaseRuns r ON r.rowid = a.testCaseRun_fk
+                JOIN TestCases t ON t.rowid = r.testCase_fk
+                WHERE t.identifier = 'CreateGestureUITests/testCreateWithNavigationGesture()'
+                  AND (a.title LIKE 'Tap Target Application %' OR a.title LIKE 'Press "Create" Button for %')
+                ORDER BY a.startTime
+            """).fetchmany(3)
+    except sqlite3.DatabaseError as error:
+        raise ValueError("Cannot read native Create responder activities") from error
+    collect.require(len(activities) == 2 and activities[0][0].startswith("Tap ")
+                    and activities[1][0].startswith("Press "),
+                    "Incomplete native Create responder activity order")
+    collect.require(all(start <= stamp <= end for (_, start, end), stamp in zip(activities, times, strict=True)),
+                    "Create responder marker is outside its native XCTest activity")
+
+
+def run(out: Path, *, trial: int | None = None, touch_delivery: bool = False,
+        suppress_later_resign: bool = False) -> dict:
     collect.require(platform.system() == "Darwin" and platform.machine() == reference.REFERENCE_ARCHITECTURE,
                     "Create diagnostic requires the pinned native reference architecture")
     collect.require(trial is None or trial in TRIALS, "Unexpected Create diagnostic trial")
@@ -79,11 +141,14 @@ def run(out: Path, *, trial: int | None = None, touch_delivery: bool = False) ->
         report.update(kind="indiehabits-create-gesture-trial", trial=trial)
     if touch_delivery:
         report["kind"] = "indiehabits-create-touch-delivery"
+    if suppress_later_resign:
+        report["kind"] = "indiehabits-create-responder-control"
     ledger = out / "diagnostic.json"
     devices = set()
     with TemporaryDirectory(prefix="simparity-create-") as scratch:
         project = Path(scratch) / "Countertop"
-        report["fixture"] = prepare(project, touch_delivery=touch_delivery)
+        report["fixture"] = prepare(project, touch_delivery=touch_delivery,
+                                    suppress_later_resign=suppress_later_resign)
         collect.write(ledger, report)
         for trial_number in trials:
             folder = out / str(trial_number)
@@ -105,6 +170,13 @@ def run(out: Path, *, trial: int | None = None, touch_delivery: bool = False) ->
                 traces[scope] = {"dismissals": dismissals, "create_actions": actions}
                 if touch_delivery:
                     traces[scope]["touches"] = touch_phases(trace, scope)
+            if suppress_later_resign:
+                armed = trace.count(b"create.responder-armed scope=navigation")
+                skipped = trace.count(b"create.responder-skipped scope=navigation")
+                collect.require(armed == 1, "Missing initial responder dismissal for the navigation control")
+                collect.require(skipped == 1, "Expected one skipped navigation responder call")
+                _verify_responder_activities(folder / "Countertop.xcresult", trace)
+                traces["navigation"]["resign_skipped"] = skipped
             report["samples"][str(trial_number)] = {
                 "results": observed,
                 "gestures": traces,
@@ -121,10 +193,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--trial", type=int, choices=TRIALS)
-    parser.add_argument("--touch-delivery", action="store_true")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--touch-delivery", action="store_true")
+    variant.add_argument("--suppress-later-resign", action="store_true")
     args = parser.parse_args()
     try:
-        run(args.out, trial=args.trial, touch_delivery=args.touch_delivery)
+        run(args.out, trial=args.trial, touch_delivery=args.touch_delivery,
+            suppress_later_resign=args.suppress_later_resign)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"Incomplete Create diagnostic: {error}", file=sys.stderr)
         return 2

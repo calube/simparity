@@ -617,7 +617,7 @@ jobs:
           retention-days: 14
 
   indiehabits-reduced-apple:
-    name: Compare SwiftUI and UIKit Create on one Apple worker, trial ${{ matrix.trial }}
+    name: Compare Create gesture and responder behavior on one Apple worker, trial ${{ matrix.trial }}
     needs: harness
     if: >-
       github.event_name == 'pull_request' &&
@@ -640,7 +640,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Collect both unscored controls on separate simulators
+      - name: Collect unscored Create observations on separate simulators
         env:
           TRIAL: ${{ matrix.trial }}
         run: |
@@ -652,14 +652,28 @@ jobs:
             python3 -m simparity.diagnose_indiehabits_create --touch-delivery --trial "$TRIAL" \
               --out runs/external/indiehabits-touch-delivery-apple
           }
+          collect_responder_control() {
+            python3 -m simparity.diagnose_indiehabits_create --suppress-later-resign --trial "$TRIAL" \
+              --out runs/external/indiehabits-responder-control-apple
+          }
           status=0
-          if [ "$TRIAL" = 2 ]; then
-            collect_uikit || status=$?
-            collect_swiftui || status=$?
-          else
-            collect_swiftui || status=$?
-            collect_uikit || status=$?
-          fi
+          case "$TRIAL" in
+            1)
+              collect_swiftui || status=$?
+              collect_responder_control || status=$?
+              collect_uikit || status=$?
+              ;;
+            2)
+              collect_responder_control || status=$?
+              collect_uikit || status=$?
+              collect_swiftui || status=$?
+              ;;
+            3)
+              collect_swiftui || status=$?
+              collect_uikit || status=$?
+              collect_responder_control || status=$?
+              ;;
+          esac
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -673,6 +687,13 @@ jobs:
         with:
           name: indiehabits-touch-delivery-apple-${{ matrix.trial }}
           path: runs/external/indiehabits-touch-delivery-apple
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: indiehabits-responder-control-apple-${{ matrix.trial }}
+          path: runs/external/indiehabits-responder-control-apple
           if-no-files-found: error
           retention-days: 14
 

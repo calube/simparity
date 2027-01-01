@@ -1,4 +1,6 @@
+from contextlib import closing
 from pathlib import Path
+import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,6 +11,23 @@ from simparity import collect, diagnose_indiehabits_create as diagnostic
 
 
 class IndieHabitsCreateDiagnostic(unittest.TestCase):
+    def test_navigation_responder_control_keeps_the_shared_xctest(self):
+        with TemporaryDirectory() as scratch:
+            normal = Path(scratch) / "normal"
+            control = Path(scratch) / "control"
+            baseline = diagnostic.prepare(normal)
+            variant = diagnostic.prepare(control, suppress_later_resign=True)
+            host = "CountertopUITests/CountertopUITests.swift"
+            app = "Countertop/CountertopApp.swift"
+            self.assertEqual(variant[host], baseline[host])
+            self.assertNotEqual(variant[app], baseline[app])
+            source = (control / app).read_text()
+            self.assertIn("if scope == .navigation && responderControl.didResign", source)
+            self.assertIn("if scope == .navigation && handled", source)
+            self.assertIn("create.responder-skipped scope=navigation", source)
+            self.assertIn("navigation.gesture(keyboardDismissal)", source)
+            self.assertNotIn("responderControl", (normal / app).read_text())
+
     def test_touch_delivery_fixture_keeps_original_probe_and_test_bytes(self):
         with TemporaryDirectory() as tmp:
             stock, touch = (Path(tmp) / name for name in ("stock", "touch"))
@@ -80,11 +99,14 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
         self.assertIn("name: indiehabits-reduced-apple-${{ matrix.trial }}", job)
         self.assertIn('--touch-delivery --trial "$TRIAL"', job)
         self.assertIn("name: indiehabits-touch-delivery-apple-${{ matrix.trial }}", job)
-        self.assertEqual(job.count("if: always()"), 2)
+        self.assertIn('--suppress-later-resign --trial "$TRIAL"', job)
+        self.assertIn("name: indiehabits-responder-control-apple-${{ matrix.trial }}", job)
+        self.assertEqual(job.count("if: always()"), 3)
         self.assertNotIn("\n  indiehabits-touch-delivery-apple:\n", workflow)
         comparison = workflow.split("\n  compare-indiehabits:\n", 1)[1]
         self.assertNotIn("indiehabits-reduced-apple", comparison)
         self.assertNotIn("indiehabits-touch-delivery-apple", comparison)
+        self.assertNotIn("indiehabits-responder-control-apple", comparison)
 
     def test_replay_distinguishes_create_assertion_from_setup_failure(self):
         control, navigation, simultaneous = diagnostic.METHODS
@@ -114,6 +136,7 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
         original = collect.ROOT / "Countertop/Countertop/CountertopApp.swift"
         scored = original.read_bytes()
         control, navigation, simultaneous = diagnostic.METHODS
+        responder_markers = None
 
         def collect_sample(project, output, device, major, *, only_testing, capture_counter_trace):
             self.assertEqual((device, major), ("iPhone 15", 18))
@@ -123,8 +146,11 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
                 only_testing,
             )
             self.assertTrue(capture_counter_trace)
-            self.assertEqual((project / "Countertop/CountertopApp.swift").read_bytes(),
-                             (diagnostic.FIXTURES / "CreateGestureApp.swift").read_bytes())
+            source = (project / "Countertop/CountertopApp.swift").read_bytes()
+            if responder_markers is None:
+                self.assertEqual(source, (diagnostic.FIXTURES / "CreateGestureApp.swift").read_bytes())
+            else:
+                self.assertIn(b"CreateResponderControl", source)
             output.mkdir()
             collect.write(output / "apple.json", {
                 "udid": str(uuid4()), "device": device, "runtime_version": "18.6", "runtime_build": "22G86",
@@ -136,7 +162,24 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
             (output / "counter-trace.log").write_text(
                 "create.dismiss scope=content\ncreate.action scope=content\n"
                 "create.dismiss scope=navigation\ncreate.action scope=navigation\n"
-                "create.dismiss scope=simultaneous\ncreate.action scope=simultaneous\n")
+                "create.dismiss scope=simultaneous\ncreate.action scope=simultaneous\n"
+                + (responder_markers or ""))
+            if responder_markers is not None:
+                bundle = output / "Countertop.xcresult"
+                bundle.mkdir()
+                with closing(sqlite3.connect(bundle / "database.sqlite3")) as db:
+                    db.executescript("""
+                        CREATE TABLE TestCases (identifier TEXT);
+                        CREATE TABLE TestCaseRuns (testCase_fk INTEGER);
+                        CREATE TABLE Activities (
+                            title TEXT, startTime REAL, finishTime REAL, testCaseRun_fk INTEGER
+                        );
+                        INSERT INTO TestCases VALUES ('CreateGestureUITests/testCreateWithNavigationGesture()');
+                        INSERT INTO TestCaseRuns VALUES (1);
+                        INSERT INTO Activities VALUES
+                          ('Tap Target Application Countertop', 10, 11, 1),
+                          ('Press "Create" Button for 0.1 seconds', 20, 21, 1);
+                    """)
             return {control: "pass", navigation: "pass", simultaneous: "pass"}
 
         with TemporaryDirectory() as tmp, patch.object(diagnostic.platform, "system", return_value="Darwin"), \
@@ -163,6 +206,30 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
             self.assertEqual(split["fixture"], report["fixture"])
             self.assertEqual(split["samples"]["3"]["results"], report["samples"]["3"]["results"])
             self.assertEqual(sorted(p.name for p in single.iterdir()), ["3", "diagnostic.json"])
+
+            responder_markers = "2001-01-01 00:00:10.500 Df Countertop create.responder-armed scope=navigation\n"
+            unexercised = Path(tmp) / "unexercised"
+            with self.assertRaisesRegex(ValueError, "Expected one skipped navigation responder call"):
+                diagnostic.run(unexercised, trial=1, suppress_later_resign=True)
+            self.assertFalse(collect.read(unexercised / "diagnostic.json")["complete"])
+            self.assertTrue((unexercised / "1/counter-trace.log").is_file())
+
+            arm_marker = responder_markers
+            responder_markers += "2001-01-01 00:00:10.750 Df Countertop create.responder-skipped scope=navigation\n"
+            misplaced = Path(tmp) / "misplaced"
+            with self.assertRaisesRegex(ValueError, "outside its native XCTest activity"):
+                diagnostic.run(misplaced, trial=1, suppress_later_resign=True)
+            self.assertFalse(collect.read(misplaced / "diagnostic.json")["complete"])
+            self.assertTrue((misplaced / "1/counter-trace.log").is_file())
+
+            responder_markers = arm_marker + (
+                "2001-01-01 00:00:20.500 Df Countertop create.responder-skipped scope=navigation\n"
+            )
+            treated = diagnostic.run(Path(tmp) / "treated", trial=1, suppress_later_resign=True)
+            self.assertEqual(treated["kind"], "indiehabits-create-responder-control")
+            self.assertFalse(treated["paired"])
+            self.assertTrue(treated["complete"])
+            self.assertEqual(treated["samples"]["1"]["gestures"]["navigation"]["resign_skipped"], 1)
         self.assertEqual(original.read_bytes(), scored)
 
     def test_single_trial_timeout_leaves_incomplete_receipt(self):
