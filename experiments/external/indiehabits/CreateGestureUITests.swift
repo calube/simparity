@@ -43,7 +43,15 @@ final class CreateGestureUITests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         let preview = app.staticTexts["Creativity, inspiration, ideas"]
         let viewport = app.frame
-        guard field.value as? String == title, keyboard.exists, preview.exists,
+        let enteredTitle = field.value as? String
+        guard enteredTitle == title else {
+            let attachment = XCTAttachment(string: enteredTitle ?? "<unavailable>")
+            attachment.name = "create.actual-title"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            throw SetupError.titleUnavailable
+        }
+        guard keyboard.exists, preview.exists,
               viewport.contains(preview.frame), preview.frame.maxY <= keyboard.frame.minY
         else { throw SetupError.previewUnavailable }
         let offset = CGVector(dx: (preview.frame.midX - viewport.minX) / viewport.width,
@@ -62,6 +70,6 @@ final class CreateGestureUITests: XCTestCase {
     }
 
     private enum SetupError: Error {
-        case fieldUnavailable, previewUnavailable, keyboardStillVisible, createUnavailable
+        case fieldUnavailable, titleUnavailable, previewUnavailable, keyboardStillVisible, createUnavailable
     }
 }

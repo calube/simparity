@@ -90,13 +90,25 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
         control, navigation, simultaneous = diagnostic.METHODS
         results = {control: "pass", navigation: "fail", simultaneous: "pass"}
         diagnostic.validate(results, {navigation: ["Test.swift:42: " + diagnostic.ASSERTION]})
-        for invalid in ({navigation: ["Test.swift:20: keyboard did not appear"]}, {}):
+        for invalid in (
+            {navigation: ["Test.swift:20: keyboard did not appear"]},
+            {navigation: ['Test.swift:47: failed: caught error: "titleUnavailable"']},
+            {},
+        ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 diagnostic.validate(results, invalid)
         with self.assertRaises(ValueError):
             diagnostic.validate({control: "pass", navigation: "skip", simultaneous: "pass"}, {})
         with self.assertRaisesRegex(ValueError, "Incomplete Create diagnostic inventory"):
             diagnostic.validate({control: "pass", navigation: "pass"}, {})
+
+    def test_reduced_create_attaches_the_readback_before_keyboard_preview(self):
+        source = (diagnostic.FIXTURES / "CreateGestureUITests.swift").read_text()
+        check = source.index("guard enteredTitle == title else {")
+        preview = source.index("guard keyboard.exists, preview.exists")
+        self.assertLess(check, preview)
+        self.assertIn('XCTAttachment(string: enteredTitle ?? "<unavailable>")', source[check:preview])
+        self.assertIn("throw SetupError.titleUnavailable", source[check:preview])
 
     def test_uses_disposable_source_and_keeps_evidence_outside_the_scored_loader(self):
         original = collect.ROOT / "Countertop/Countertop/CountertopApp.swift"
