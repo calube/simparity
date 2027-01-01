@@ -380,7 +380,7 @@ jobs:
           retention-days: 14
 
   view-lifecycle-switch-diagnostic:
-    name: Anchor the unscored ViewLifecycle press to the switch, trial ${{ matrix.trial }}
+    name: Anchor the unscored ViewLifecycle press to the application, trial ${{ matrix.trial }}
     needs: [collect, compare, compare-cohort2]
     if: >-
       github.event_name == 'pull_request' &&
@@ -402,7 +402,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Collect switch-relative press evidence
+      - name: Collect application-relative press evidence
         run: |
           set -eu
           revision=$(python3 -c 'from pathlib import Path; from simparity.external import load_manifest; print(load_manifest(Path("experiments/external/view-lifecycle.json"))["revision"])')
@@ -411,7 +411,7 @@ jobs:
           git -C runs/external/ViewLifecycle-source fetch --depth=1 https://github.com/ole/swiftui-view-lifecycle.git "$revision"
           git -C runs/external/ViewLifecycle-source checkout --detach FETCH_HEAD
           python3 -m simparity.external_apple \
-            --require-pilot-profile --switch-relative-press \
+            --require-pilot-profile --application-relative-press \
             --manifest experiments/external/view-lifecycle.json \
             --checkout runs/external/ViewLifecycle-source \
             --out runs/external/ViewLifecycle-switch-diagnostic

@@ -166,10 +166,10 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
                   patch.object(external_apple.time, "monotonic",
                                side_effect=[100.0, 107.0, 112.0, 115.0, 116.5, 118.0, 123.0])):
                 diagnostic = external_apple.run(
-                    manifest, root / "source", root / "diagnostic", switch_relative_press=True,
+                    manifest, root / "source", root / "diagnostic", application_relative_press=True,
                 )
             self.assertEqual(diagnostic["outcome"], "diagnostic_sample")
-            self.assertEqual(diagnostic["diagnostic"], "switch-relative-press")
+            self.assertEqual(diagnostic["diagnostic"], "application-relative-press")
             self.assertFalse(diagnostic["paired"])
             self.assertEqual(diagnostic["journeys"], result["journeys"])
             self.assertEqual(diagnostic["test_seconds"], result["test_seconds"])
@@ -188,21 +188,21 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         self.assertIn("appFrame.contains(switchFrame)", probe)
         self.assertIn("switchFrame.maxX - switchFrame.height * 1.25", probe)
         self.assertIn("switchFrame.contains(actuator)", probe)
-        self.assertIn("app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)", probe)
+        self.assertIn("toggle.coordinate(withNormalizedOffset: switchOffset).press(forDuration: 0.05)", probe)
         self.assertEqual(probe.count(".press("), 1)
         self.assertNotIn(".tap()", probe)
         self.assertEqual(probe.count("Thread.sleep(forTimeInterval: 0.5)"), 2)
         self.assertIn('XCTAssertEqual(before, ConditionalState(switchOn: true, branch: "on"))', probe)
         self.assertIn('XCTAssertEqual(after, ConditionalState(switchOn: false, branch: "off"))', probe)
 
-    def test_switch_relative_press_changes_only_the_coordinate_anchor(self):
+    def test_application_relative_press_changes_only_the_coordinate_anchor(self):
         stock = external_apple.PROBE.read_bytes()
         with TemporaryDirectory() as scratch:
             destination = Path(scratch) / "ViewLifecycleUITests.swift"
-            stock_digest = external_apple._prepare_probe(destination, switch_relative_press=False)
+            stock_digest = external_apple._prepare_probe(destination, application_relative_press=False)
             self.assertEqual(destination.read_bytes(), stock)
             self.assertEqual(stock_digest, collect.digest(stock))
-            diagnostic_digest = external_apple._prepare_probe(destination, switch_relative_press=True)
+            diagnostic_digest = external_apple._prepare_probe(destination, application_relative_press=True)
             diagnostic = destination.read_bytes()
             self.assertEqual(diagnostic_digest, collect.digest(diagnostic))
             self.assertNotEqual(diagnostic_digest, stock_digest)
@@ -211,13 +211,13 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
                 b"                                    dy: (actuator.y - switchFrame.minY) / switchFrame.height)\n"
                 b"        toggle.coordinate(withNormalizedOffset: switchOffset).press(forDuration: 0.05)"
             )
-            self.assertEqual(diagnostic.count(offset), 1)
+            self.assertEqual(stock.count(offset), 1)
             self.assertEqual(
-                diagnostic.replace(offset, b"app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)"),
-                stock,
+                stock.replace(offset, b"app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)"),
+                diagnostic,
             )
 
-    def test_switch_relative_press_runs_as_a_separate_draft_diagnostic(self):
+    def test_application_relative_press_runs_as_a_separate_draft_diagnostic(self):
         workflow = (external_apple.ROOT / ".github/workflows/compatibility.yml").read_text()
         fixed, diagnostic = workflow.split("\n  view-lifecycle-switch-diagnostic:\n", 1)
         diagnostic, scored_holdouts = diagnostic.split("\n  habittracking-apple-build:\n", 1)
@@ -228,9 +228,9 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             self.assertIn(guard, diagnostic)
         self.assertIn("needs: [collect, compare, compare-cohort2]", diagnostic)
         self.assertIn("trial: [1, 2, 3]", diagnostic)
-        self.assertIn("--require-pilot-profile --switch-relative-press", diagnostic)
+        self.assertIn("--require-pilot-profile --application-relative-press", diagnostic)
         self.assertIn("name: view-lifecycle-switch-diagnostic-trial-${{ matrix.trial }}", diagnostic)
-        self.assertNotIn("--switch-relative-press", fixed)
+        self.assertNotIn("--application-relative-press", fixed)
         self.assertNotIn("view-lifecycle-switch-diagnostic", scored_holdouts)
         self.assertIn("needs: [external-view-lifecycle-apple]", scored_holdouts)
 
