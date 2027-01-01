@@ -76,37 +76,14 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
             self.assertIn("NSCoder.string(for: convert(bounds, to: window))", source)
             self.assertIn("NSCoder.string(for: window.frame)", source)
 
-    def test_workflow_collects_the_reduced_apple_probe_only_on_the_draft(self):
+    def test_superseded_reduced_apple_arms_stay_out_of_the_scored_workflow(self):
         workflow = (collect.ROOT / ".github/workflows/compatibility.yml").read_text()
-        _, header, remainder = workflow.partition("\n  indiehabits-reduced-apple:\n")
-        self.assertTrue(header, "The reduced fixture needs its own Apple collection")
-        job, _, _ = remainder.partition("\n  indiehabits-linux-journeys:\n")
-        for condition in (
-            "github.event_name == 'pull_request'",
-            "github.event.pull_request.head.repo.full_name == github.repository",
-            "github.head_ref == 'codex/simparity-indiehabits-native-smoke'",
-            "github.event.pull_request.draft",
-        ):
-            self.assertIn(condition, job)
-        self.assertIn("runs-on: macos-15-intel", job)
-        self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", job)
-        self.assertIn("python3 -m simparity.diagnose_indiehabits_create", job)
-        self.assertIn("if: always()", job)
-        self.assertIn("fail-fast: false", job)
-        self.assertIn("max-parallel: 1", job)
-        self.assertIn("trial: [1, 2, 3]", job)
-        self.assertIn('--trial "$TRIAL"', job)
-        self.assertIn("name: indiehabits-reduced-apple-${{ matrix.trial }}", job)
-        self.assertIn('--touch-delivery --trial "$TRIAL"', job)
-        self.assertIn("name: indiehabits-touch-delivery-apple-${{ matrix.trial }}", job)
-        self.assertIn('--suppress-later-resign --trial "$TRIAL"', job)
-        self.assertIn("name: indiehabits-responder-control-apple-${{ matrix.trial }}", job)
-        self.assertEqual(job.count("if: always()"), 3)
-        self.assertNotIn("\n  indiehabits-touch-delivery-apple:\n", workflow)
+        for job_name in ("indiehabits-reduced-apple", "indiehabits-touch-delivery-apple"):
+            self.assertNotIn(f"\n  {job_name}:\n", workflow)
         comparison = workflow.split("\n  compare-indiehabits:\n", 1)[1]
-        self.assertNotIn("indiehabits-reduced-apple", comparison)
-        self.assertNotIn("indiehabits-touch-delivery-apple", comparison)
-        self.assertNotIn("indiehabits-responder-control-apple", comparison)
+        for arm in ("indiehabits-reduced-apple", "indiehabits-touch-delivery-apple",
+                    "indiehabits-responder-control-apple"):
+            self.assertNotIn(arm, comparison)
 
     def test_replay_distinguishes_create_assertion_from_setup_failure(self):
         control, navigation, simultaneous = diagnostic.METHODS

@@ -29,6 +29,19 @@ REFERENCE_RUNTIME = ("18.6", "22G86")
 REFERENCE_XCODE = ("16.4", "16F6")
 REFERENCE_ARCHITECTURE = "x86_64"
 XCTEST_BUDGET = 900
+SWITCH_PRESS = b"app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)"
+SWITCH_RELATIVE_PRESS = b"""let switchOffset = CGVector(dx: (actuator.x - switchFrame.minX) / switchFrame.width,
+                                    dy: (actuator.y - switchFrame.minY) / switchFrame.height)
+        toggle.coordinate(withNormalizedOffset: switchOffset).press(forDuration: 0.05)"""
+
+
+def _prepare_probe(path: Path, *, switch_relative_press: bool) -> str:
+    source = PROBE.read_bytes()
+    if switch_relative_press:
+        collect.require(source.count(SWITCH_PRESS) == 1, "ViewLifecycle switch press fixture changed")
+        source = source.replace(SWITCH_PRESS, SWITCH_RELATIVE_PRESS)
+    path.write_bytes(source)
+    return collect.digest(source)
 
 
 def verify_xcresult(bundle: Path) -> str:
@@ -154,7 +167,8 @@ def _log(command: list, path: Path, timeout: int | float) -> int:
         return apple._invoke(command, log=stream, timeout=timeout).returncode
 
 
-def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: bool = False) -> dict:
+def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: bool = False,
+        switch_relative_press: bool = False) -> dict:
     collection_started = time.monotonic()
     checkout, output = checkout.resolve(), output.resolve()
     if checkout == output or checkout in output.parents:
@@ -206,7 +220,8 @@ def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: 
             apple._invoke([*simctl, "install", udid, app], timeout=120)
             host = work / "host"
             shutil.copytree(ROOT / "Countertop", host)
-            shutil.copyfile(PROBE, host / "CountertopUITests" / PROBE.name)
+            probe_sha256 = _prepare_probe(host / "CountertopUITests" / PROBE.name,
+                                          switch_relative_press=switch_relative_press)
             bundle = output / "ViewLifecycle.xcresult"
             command = [
                 "-project", host / "Countertop.xcodeproj",
@@ -253,6 +268,9 @@ def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: 
             "test_host_build_seconds": test_host_build_seconds, "test_execution_seconds": test_execution_seconds,
             "journeys": outcomes,
         }
+        if switch_relative_press:
+            result.update(outcome="diagnostic_sample", diagnostic="switch-relative-press",
+                          probe_sha256=probe_sha256)
     finally:
         with suppress(RuntimeError):
             apple._invoke([*simctl, "shutdown", udid])
@@ -269,11 +287,14 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--require-pilot-profile", action="store_true",
                         help="Require the iOS runtime, Xcode build and architecture of the pilot")
+    parser.add_argument("--switch-relative-press", action="store_true",
+                        help="Collect an unscored press anchored to the switch's frame")
     args = parser.parse_args()
     try:
         result = run(
             external.load_manifest(args.manifest), args.checkout, args.out,
             require_pilot_profile=args.require_pilot_profile,
+            switch_relative_press=args.switch_relative_press,
         )
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError,
             subprocess.SubprocessError) as exc:

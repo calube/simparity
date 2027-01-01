@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from simparity import external_apple
+from simparity import collect, external_apple
 
 
 UDID = "E4CA5350-4867-4820-801F-8CC5A0721CE7"
@@ -161,6 +161,19 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             self.assertEqual((result["test_host_build_seconds"], result["test_execution_seconds"]), (1.5, 1.5))
             self.assertEqual((result["build_seconds"], result["test_seconds"]), (5.0, 3.0))
             self.assertFalse(result["paired"])
+            self.assertNotIn("diagnostic", result)
+            with (patch.object(external_apple, "validate_attachments"),
+                  patch.object(external_apple.time, "monotonic",
+                               side_effect=[100.0, 107.0, 112.0, 115.0, 116.5, 118.0, 123.0])):
+                diagnostic = external_apple.run(
+                    manifest, root / "source", root / "diagnostic", switch_relative_press=True,
+                )
+            self.assertEqual(diagnostic["outcome"], "diagnostic_sample")
+            self.assertEqual(diagnostic["diagnostic"], "switch-relative-press")
+            self.assertFalse(diagnostic["paired"])
+            self.assertEqual(diagnostic["journeys"], result["journeys"])
+            self.assertEqual(diagnostic["test_seconds"], result["test_seconds"])
+            self.assertNotEqual(diagnostic["probe_sha256"], collect.digest(external_apple.PROBE.read_bytes()))
             with (patch.object(external_apple.time, "monotonic",
                                side_effect=[100.0, 107.0, 112.0, 115.0, 1015.0]),
                   self.assertRaisesRegex(RuntimeError, "exhausted the XCTest budget")):
@@ -181,6 +194,45 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         self.assertEqual(probe.count("Thread.sleep(forTimeInterval: 0.5)"), 2)
         self.assertIn('XCTAssertEqual(before, ConditionalState(switchOn: true, branch: "on"))', probe)
         self.assertIn('XCTAssertEqual(after, ConditionalState(switchOn: false, branch: "off"))', probe)
+
+    def test_switch_relative_press_changes_only_the_coordinate_anchor(self):
+        stock = external_apple.PROBE.read_bytes()
+        with TemporaryDirectory() as scratch:
+            destination = Path(scratch) / "ViewLifecycleUITests.swift"
+            stock_digest = external_apple._prepare_probe(destination, switch_relative_press=False)
+            self.assertEqual(destination.read_bytes(), stock)
+            self.assertEqual(stock_digest, collect.digest(stock))
+            diagnostic_digest = external_apple._prepare_probe(destination, switch_relative_press=True)
+            diagnostic = destination.read_bytes()
+            self.assertEqual(diagnostic_digest, collect.digest(diagnostic))
+            self.assertNotEqual(diagnostic_digest, stock_digest)
+            offset = (
+                b"let switchOffset = CGVector(dx: (actuator.x - switchFrame.minX) / switchFrame.width,\n"
+                b"                                    dy: (actuator.y - switchFrame.minY) / switchFrame.height)\n"
+                b"        toggle.coordinate(withNormalizedOffset: switchOffset).press(forDuration: 0.05)"
+            )
+            self.assertEqual(diagnostic.count(offset), 1)
+            self.assertEqual(
+                diagnostic.replace(offset, b"app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)"),
+                stock,
+            )
+
+    def test_switch_relative_press_runs_as_a_separate_draft_diagnostic(self):
+        workflow = (external_apple.ROOT / ".github/workflows/compatibility.yml").read_text()
+        fixed, diagnostic = workflow.split("\n  view-lifecycle-switch-diagnostic:\n", 1)
+        diagnostic, scored_holdouts = diagnostic.split("\n  habittracking-apple-build:\n", 1)
+        for guard in ("github.event_name == 'pull_request'",
+                      "github.event.pull_request.head.repo.full_name == github.repository",
+                      "github.head_ref == 'codex/simparity-indiehabits-native-smoke'",
+                      "github.event.pull_request.draft"):
+            self.assertIn(guard, diagnostic)
+        self.assertIn("needs: [collect, compare, compare-cohort2]", diagnostic)
+        self.assertIn("trial: [1, 2, 3]", diagnostic)
+        self.assertIn("--require-pilot-profile --switch-relative-press", diagnostic)
+        self.assertIn("name: view-lifecycle-switch-diagnostic-trial-${{ matrix.trial }}", diagnostic)
+        self.assertNotIn("--switch-relative-press", fixed)
+        self.assertNotIn("view-lifecycle-switch-diagnostic", scored_holdouts)
+        self.assertIn("needs: [external-view-lifecycle-apple]", scored_holdouts)
 
     def test_navigation_taps_the_unique_if_else_button_with_fixed_deadlines(self):
         helper = external_apple.PROBE.read_text().split("private func openIfElse()", 1)[1].split(
