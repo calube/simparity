@@ -53,8 +53,9 @@ class IndieHabitsCreateDiagnostic(unittest.TestCase):
             self.assertIn("create.touch.geometry", source)
             self.assertLess(source.index("super.touchesBegan(touches, with: event)"),
                             source.index("create.touch.geometry"))
-            self.assertIn("touch.location(in: window)", source)
-            self.assertIn("convert(bounds, to: window)", source)
+            self.assertIn("NSCoder.string(for: touch.location(in: window))", source)
+            self.assertIn("NSCoder.string(for: convert(bounds, to: window))", source)
+            self.assertIn("NSCoder.string(for: window.frame)", source)
 
     def test_workflow_collects_the_reduced_apple_probe_only_on_the_draft(self):
         workflow = (collect.ROOT / ".github/workflows/compatibility.yml").read_text()

@@ -31,9 +31,9 @@ private final class CreateTouchButton: UIButton {
         trace.notice("create.touch.began scope=\(self.scope.rawValue, privacy: .public)")
         super.touchesBegan(touches, with: event)
         if let window, touches.count == 1, let touch = touches.first {
-            let frame = NSStringFromCGRect(convert(bounds, to: window))
-            let point = NSStringFromCGPoint(touch.location(in: window))
-            let viewport = NSStringFromCGRect(window.frame)
+            let frame = NSCoder.string(for: convert(bounds, to: window))
+            let point = NSCoder.string(for: touch.location(in: window))
+            let viewport = NSCoder.string(for: window.frame)
             trace.notice("create.touch.geometry scope=\(self.scope.rawValue, privacy: .public) frame=\(frame, privacy: .public) point=\(point, privacy: .public) window=\(viewport, privacy: .public)")
         }
     }
