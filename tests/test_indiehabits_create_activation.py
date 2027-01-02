@@ -6,33 +6,30 @@ from unittest.mock import patch
 from simparity import collect, indiehabits_apple as app, indiehabits_journeys_apple as journeys
 
 
-class IndieHabitsKeyboardProbeTests(unittest.TestCase):
-    def test_probe_requires_a_visible_keyboard_and_changes_only_the_preview_path(self):
+class IndieHabitsCreateActivationTests(unittest.TestCase):
+    def test_probe_preserves_preview_dismissal_and_changes_only_create_activation(self):
         fixed = journeys.FIXTURE.read_bytes()
-        control = journeys._keyboard_probe(fixed, "control")
-        treatment = journeys._keyboard_probe(fixed, "visible")
-        anchor = b"            if let keyboardTop"
-        press = b'            try onlyVisible(app.buttons.matching(identifier: "Create"),'
-        condition = b"            guard keyboardTop != nil else {"
-        for modified in (control, treatment):
-            self.assertIn(condition, modified)
-            self.assertIn(b'"diagnostic-indiehabits-keyboard-at-create"', modified)
-            select = modified.index(b'let createButton = try onlyVisible(app.buttons')
-            snapshot = modified.index(b'let atCreate = app.debugDescription')
-            guard = modified.index(b'guard visibleAtCreate == skipKeyboardPreview')
-            trigger = modified.index(b'createButton.press(forDuration: 0.12)')
-            self.assertLess(select, snapshot)
-            self.assertLess(snapshot, guard)
+        press = journeys._create_activation_probe(fixed, "press")
+        tap = journeys._create_activation_probe(fixed, "tap")
+        fixed_press = b'            }\n            try onlyVisible(app.buttons.matching(identifier: "Create"),'
+        observation = b'"diagnostic-indiehabits-keyboard-at-create"'
+        keyboard_hidden = b"guard try Self.onscreenKeyboardTop(in: atCreate, within: app.frame) == nil"
+        end = b'            let createButton = try onlyVisible(app.buttons'
+        for modified, activation in ((press, b"press(forDuration: 0.12)"), (tap, b"tap()")):
+            readback = modified.index(observation)
+            guard = modified.index(keyboard_hidden)
+            trigger = modified.index(b"createButton." + activation)
+            self.assertLess(modified.index(end), readback)
+            self.assertLess(readback, guard)
             self.assertLess(guard, trigger)
-            self.assertEqual(modified[modified.index(b'        } catch {', trigger):],
-                             fixed[fixed.index(b'        } catch {', fixed.index(press)):])
-            self.assertEqual(modified[:fixed.index(anchor)], fixed[:fixed.index(anchor)])
-        self.assertIn(b"if let keyboardTop, !skipKeyboardPreview", control)
-        self.assertEqual(treatment, control.replace(b"let skipKeyboardPreview = false",
-                                                   b"let skipKeyboardPreview = true", 1))
-        self.assertEqual(journeys.FIXTURE.read_bytes(), fixed)
-        with self.assertRaisesRegex(RuntimeError, "keyboard preview"):
-            journeys._keyboard_probe(fixed + fixed, "visible")
+            self.assertEqual(modified[:fixed.index(fixed_press)], fixed[:fixed.index(fixed_press)])
+            self.assertIn(b'} else {\n                throw ObservationError.invalid("The keyboard was not visible before preview")',
+                          modified[fixed.index(fixed_press):modified.index(end)])
+            self.assertEqual(modified[modified.index(b"        } catch {", trigger):],
+                             fixed[fixed.index(b"        } catch {", fixed.index(fixed_press)):])
+        self.assertEqual(tap, press.replace(b"createButton.press(forDuration: 0.12)", b"createButton.tap()"))
+        with self.assertRaisesRegex(RuntimeError, "Create activation"):
+            journeys._create_activation_probe(fixed + fixed, "tap")
 
     def test_observation_must_belong_to_this_trial_and_test(self):
         with TemporaryDirectory() as scratch:
@@ -72,27 +69,27 @@ class IndieHabitsKeyboardProbeTests(unittest.TestCase):
                 log.write_text("** BUILD SUCCEEDED **\n")
                 return "built", 0, [], product
 
-            def collect_trial(product, folder, work, trial, *, keyboard_probe):
-                planned.append((trial, keyboard_probe))
+            def collect_trial(product, folder, work, trial, *, create_activation):
+                planned.append((trial, create_activation))
                 self.assertEqual((product / app.TARGET).read_bytes(), b"same executable")
                 self.assertTrue(work.is_dir())
                 folder.mkdir(parents=True)
-                if (trial, keyboard_probe) == (1, "control"):
+                if (trial, create_activation) == (1, "press"):
                     (folder / "partial.log").write_text("no persistence verdict")
                     raise RuntimeError("native assertion was not reached")
-                collect.write(folder / "result.json", {"trial": trial, "diagnostic": keyboard_probe})
+                collect.write(folder / "result.json", {"trial": trial, "diagnostic": create_activation})
 
             with (patch.object(app.external, "verify_checkout", return_value=identity) as pin,
                   patch.object(app, "_reference_environment", return_value=("/sdk", profile)),
                   patch.object(app, "_build_product", side_effect=build) as compile_app,
                   patch.object(journeys, "run", side_effect=collect_trial)):
-                report = app.run_keyboard_preview_diagnostic(checkout, output)
+                report = app.run_create_activation_diagnostic(checkout, output)
             compile_app.assert_called_once()
             self.assertEqual(pin.call_count, 3)
-            self.assertEqual(planned, [(1, "control"), (1, "visible"), (2, "visible"),
-                                       (2, "control"), (3, "control"), (3, "visible")])
+            self.assertEqual(planned, [(1, "press"), (1, "tap"), (2, "tap"),
+                                       (2, "press"), (3, "press"), (3, "tap")])
             self.assertFalse(report["paired"])
             self.assertFalse(report["complete"])
-            self.assertEqual(report["samples"]["1"]["control"], {"status": "incomplete"})
-            self.assertEqual(report["samples"]["3"]["visible"]["status"], "collected")
-            self.assertTrue((output / "1/control/partial.log").is_file())
+            self.assertEqual(report["samples"]["1"]["press"], {"status": "incomplete"})
+            self.assertEqual(report["samples"]["3"]["tap"]["status"], "collected")
+            self.assertTrue((output / "1/press/partial.log").is_file())

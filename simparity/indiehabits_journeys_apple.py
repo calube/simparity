@@ -255,34 +255,27 @@ def _capture_create_trace(simctl: list[str], device: str, folder: Path) -> bool:
     return baseline
 
 
-def _keyboard_probe(source: bytes, arm: str) -> bytes:
-    preview = (b"            if let keyboardTop = try Self.onscreenKeyboardTop("
-               b"in: beforeDismissal, within: viewport) {\n")
-    press = (b'            try onlyVisible(app.buttons.matching(identifier: "Create"),\n'
+def _create_activation_probe(source: bytes, arm: str) -> bytes:
+    press = (b'            }\n'
+             b'            try onlyVisible(app.buttons.matching(identifier: "Create"),\n'
              b'                                description: "Create").press(forDuration: 0.12)\n')
-    if arm not in ("control", "visible") or source.count(preview) != 1 or source.count(press) != 1:
-        raise RuntimeError("Expected one IndieHabits keyboard preview site and a known arm")
-    skip_preview = b"true" if arm == "visible" else b"false"
-    observation = (
-        b"            let skipKeyboardPreview = " + skip_preview + b"\n"
-        b"            let keyboardTop = try Self.onscreenKeyboardTop(in: beforeDismissal, within: viewport)\n"
-        b"            guard keyboardTop != nil else {\n"
-        b'                throw ObservationError.invalid("The keyboard was not visible before Create")\n'
+    if arm not in ("press", "tap") or source.count(press) != 1:
+        raise RuntimeError("Expected one IndieHabits Create activation site and a known arm")
+    activation = b"press(forDuration: 0.12)" if arm == "press" else b"tap()"
+    observed_activation = (
+        b"            } else {\n"
+        b'                throw ObservationError.invalid("The keyboard was not visible before preview")\n'
         b"            }\n"
-        b"            if let keyboardTop, !skipKeyboardPreview {\n"
-    )
-    observed_press = (
         b'            let createButton = try onlyVisible(app.buttons.matching(identifier: "Create"),\n'
         b'                                               description: "Create")\n'
         b"            let atCreate = app.debugDescription\n"
         b'            defer { retainHierarchy(atCreate, named: "diagnostic-indiehabits-keyboard-at-create") }\n'
-        b"            let visibleAtCreate = try Self.onscreenKeyboardTop(in: atCreate, within: app.frame) != nil\n"
-        b"            guard visibleAtCreate == skipKeyboardPreview else {\n"
-        b'                throw ObservationError.invalid("The keyboard state changed before Create")\n'
+        b"            guard try Self.onscreenKeyboardTop(in: atCreate, within: app.frame) == nil else {\n"
+        b'                throw ObservationError.invalid("The keyboard returned before Create")\n'
         b"            }\n"
-        b"            createButton.press(forDuration: 0.12)\n"
+        b"            createButton." + activation + b"\n"
     )
-    return source.replace(preview, observation, 1).replace(press, observed_press, 1)
+    return source.replace(press, observed_activation, 1)
 
 
 def _keyboard_observation(attachments: Path, device: str) -> Path:
@@ -307,12 +300,12 @@ def _keyboard_observation(attachments: Path, device: str) -> Path:
 
 
 def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bool = False,
-        keyboard_probe: str | None = None) -> dict:
+        create_activation: str | None = None) -> dict:
     """Collect unpaired XCTest evidence for an already verified application build."""
     fixture = FIXTURE.read_bytes()
     methods = METHODS
-    if keyboard_probe is not None:
-        fixture = _keyboard_probe(fixture, keyboard_probe)
+    if create_activation is not None:
+        fixture = _create_activation_probe(fixture, create_activation)
         methods = {"completion": METHODS["completion"]}
     output.mkdir()
     host = work / "host"
@@ -406,10 +399,10 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
                            "--path", bundle, "--output-path", folder / "attachments"])
             collect.write(folder / "saved-title-diagnostic.json",
                           _saved_title_diagnostic(simctl, device, TITLES[journey]))
-            if keyboard_probe is not None:
+            if create_activation is not None:
                 snapshot = _keyboard_observation(folder / "attachments", device)
                 collect.write(folder / "keyboard-probe.json", {
-                    "arm": keyboard_probe, "device": device, "filename": snapshot.name,
+                    "arm": create_activation, "device": device, "filename": snapshot.name,
                     "sha256": overlay.sha(snapshot),
                 })
             try:
@@ -437,7 +430,7 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
                    for file in sorted(output.rglob("*"))
                    if file.is_file() and BUNDLE not in file.relative_to(output).parts},
     }
-    if keyboard_probe is not None:
-        receipt["diagnostic"] = keyboard_probe
+    if create_activation is not None:
+        receipt["diagnostic"] = create_activation
     collect.write(output / "result.json", receipt)
     return receipt
