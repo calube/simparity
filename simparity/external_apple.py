@@ -62,6 +62,10 @@ def verify_xcresult(bundle: Path) -> str:
 
 
 def verify_native_outcome(bundle: Path, test: str, device: str, profile: dict, outcome: str) -> None:
+    verify_native_outcomes(bundle, {test: outcome}, device, profile)
+
+
+def verify_native_outcomes(bundle: Path, outcomes: dict[str, str], device: str, profile: dict) -> None:
     database = (bundle / "database.sqlite3").absolute().as_uri()
     try:
         with closing(sqlite3.connect(database + "?mode=ro&immutable=1", uri=True)) as connection:
@@ -76,12 +80,14 @@ def verify_native_outcome(bundle: Path, test: str, device: str, profile: dict, o
                 SELECT test.identifier, run.result
                 FROM TestCaseRuns AS run
                 LEFT JOIN TestCases AS test ON test.rowid = run.testCase_fk
-            """).fetchmany(2)
+            """).fetchmany(len(outcomes) + 1)
     except sqlite3.DatabaseError as error:
         raise ValueError(f"Cannot read the {bundle.stem} native XCTest result") from error
     expected_device = (device, profile["device"], profile["architecture"], f"{profile['os']} ({profile['build']})")
-    expected_result = {"pass": "Success", "fail": "Failure"}[outcome]
-    collect.require(destinations == [expected_device] and results == [(test, expected_result)],
+    native_status = {"pass": "Success", "fail": "Failure"}
+    expected_results = {(test, native_status[outcome]) for test, outcome in outcomes.items()}
+    collect.require(destinations == [expected_device] and len(results) == len(expected_results)
+                    and set(results) == expected_results,
                     f"{bundle.stem} native XCResult disagrees with the XCTest export")
 
 
@@ -256,14 +262,19 @@ def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: 
         apple._invoke(["xcrun", "xcresulttool", "export", "attachments",
                        "--path", bundle, "--output-path", output / "attachments"])
         validate_attachments(output / "attachments", outcomes, udid)
+        profile = {"device": DEVICE, "udid": udid, "os": runtime["version"],
+                   "build": runtime["buildversion"], "architecture": report["devices"][0]["architecture"],
+                   "xcode_version": match[1], "xcode_build": match[2]}
+        verify_xcresult(bundle)
+        verify_native_outcomes(bundle, {
+            f"ViewLifecycleUITests/{method}()": outcomes[journey] for method, journey in TESTS.items()
+        }, udid, profile)
         if external.verify_checkout(checkout, manifest) != source:
             raise RuntimeError("ViewLifecycle source changed during reference collection")
         result = {
             "schema_version": 1, "backend": "apple", "paired": False, "outcome": "reference_sample",
             "app": {"revision": manifest["revision"], "source_sha256": source[0], "source_file_count": source[1]},
-            "profile": {"device": DEVICE, "udid": udid, "os": runtime["version"],
-                        "build": runtime["buildversion"], "architecture": report["devices"][0]["architecture"],
-                        "xcode_version": match[1], "xcode_build": match[2]},
+            "profile": profile,
             "test_exit": code, "build_seconds": build_seconds, "test_seconds": test_seconds,
             "test_host_build_seconds": test_host_build_seconds, "test_execution_seconds": test_execution_seconds,
             "journeys": outcomes,

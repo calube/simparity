@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 import plistlib
+import sqlite3
+from contextlib import closing
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -102,6 +104,7 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         }
 
         conflicting_export = False
+        native_conflict = None
         test_commands = []
 
         def invoke(args, **kwargs):
@@ -133,7 +136,30 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
             if args[0] == "xcodebuild" and args[1] in ("test", "test-without-building"):
                 bundle = Path(args[args.index("-resultBundlePath") + 1])
                 bundle.mkdir()
-                (bundle / "Info.plist").touch()
+                root_id = "0~viewLifecycleNative"
+                (bundle / "Info.plist").write_bytes(plistlib.dumps({"rootId": {"hash": root_id}}))
+                (bundle / "Data").mkdir()
+                for prefix in ("data.", "refs."):
+                    (bundle / "Data" / (prefix + root_id)).write_bytes(b"native")
+                with closing(sqlite3.connect(bundle / "database.sqlite3")) as database:
+                    database.executescript("""
+                        CREATE TABLE Devices(identifier TEXT, modelName TEXT,
+                                             operatingSystemVersionWithBuildNumber TEXT);
+                        CREATE TABLE RunDestinations(device_fk INTEGER, architecture TEXT);
+                        CREATE TABLE TestCases(identifier TEXT);
+                        CREATE TABLE TestCaseRuns(testCase_fk INTEGER, result TEXT);
+                    """)
+                    database.execute("INSERT INTO Devices VALUES (?, ?, ?)",
+                                     (UDID, "iPhone 15", "18.6 (22G86)"))
+                    database.execute("INSERT INTO RunDestinations VALUES (1, 'x86_64')")
+                    for index, test in enumerate(external_apple.TESTS, 1):
+                        database.execute("INSERT INTO TestCases VALUES (?)",
+                                         (f"ViewLifecycleUITests/{test}()",))
+                        status = "Failure" if index == 1 and native_conflict == "outcome" else "Success"
+                        database.execute("INSERT INTO TestCaseRuns VALUES (?, ?)", (index, status))
+                    if native_conflict == "duplicate":
+                        database.execute("INSERT INTO TestCaseRuns VALUES (1, 'Success')")
+                    database.commit()
             return 0
 
         runtime = dict(RUNTIME, identifier="iOS-18-6")
@@ -150,6 +176,13 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
                 external_apple.run(manifest, root / "source", root / "conflicting")
             self.assertFalse((root / "conflicting" / "result.json").exists())
             conflicting_export = False
+            for native_conflict in ("outcome", "duplicate"):
+                with self.subTest(native_conflict=native_conflict):
+                    with (patch.object(external_apple, "validate_attachments"),
+                          self.assertRaisesRegex(ValueError, "native XCResult disagrees")):
+                        external_apple.run(manifest, root / "source", root / native_conflict)
+                    self.assertFalse((root / native_conflict / "result.json").exists())
+            native_conflict = None
             with (patch.object(external_apple, "validate_attachments"),
                   patch.object(external_apple.time, "monotonic",
                                side_effect=[100.0, 107.0, 112.0, 115.0, 116.5, 118.0, 123.0])):
