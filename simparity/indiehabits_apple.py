@@ -251,6 +251,57 @@ def run_gesture_diagnostic(checkout: Path, output: Path, *, trace_create: bool =
     return report
 
 
+def run_keyboard_preview_diagnostic(checkout: Path, output: Path) -> dict:
+    """Compare Create with and without the preview tap on the unchanged app."""
+    checkout, output = checkout.resolve(), output.resolve()
+    if output.is_relative_to(checkout):
+        raise RuntimeError("IndieHabits evidence must be outside the source checkout")
+    identity = external.verify_checkout(checkout, PIN)
+    sdk, profile = _reference_environment()
+    if profile["sdk_version"] != "18.5":
+        raise RuntimeError("IndieHabits keyboard diagnostic requires the pinned simulator SDK")
+    output.mkdir(parents=True, exist_ok=False)
+    ledger = output / "diagnostic.json"
+    report = {"kind": "indiehabits-keyboard-preview-control", "paired": False, "complete": False,
+              "source": PIN["revision"], "source_sha256": identity[0], "profile": profile, "samples": {}}
+    collect.write(ledger, report)
+    with tempfile.TemporaryDirectory(prefix="simparity-indiehabits-keyboard-") as scratch:
+        work = Path(scratch)
+        log = output / "build.log"
+        build, _, _, product = _build_product(checkout, work, sdk, profile["architecture"], log)
+        if build != "built" or external.verify_checkout(checkout, PIN) != identity:
+            raise RuntimeError("IndieHabits keyboard diagnostic requires the unchanged built app")
+        executable = product / TARGET
+        report.update(executable_sha256=overlay.sha(executable), build_log_sha256=overlay.sha(log),
+                      base_fixture_sha256=overlay.sha(indiehabits_journeys_apple.FIXTURE))
+        collect.write(ledger, report)
+        for trial, order in enumerate((("control", "visible"), ("visible", "control"), ("control", "visible")), 1):
+            trial_output = output / str(trial)
+            trial_output.mkdir()
+            samples = report["samples"][str(trial)] = {}
+            for arm in order:
+                folder = trial_output / arm
+                arm_work = work / f"trial-{trial}-{arm}"
+                arm_work.mkdir()
+                try:
+                    indiehabits_journeys_apple.run(product, folder, arm_work, trial, keyboard_probe=arm)
+                except RuntimeError as error:
+                    message = str(error).replace(str(work), "<work>").replace(str(output), "<output>")
+                    print(f"Incomplete IndieHabits keyboard trial {trial}, {arm}: {message[:320]}", file=sys.stderr)
+                    samples[arm] = {"status": "incomplete"}
+                else:
+                    samples[arm] = {"status": "collected", "receipt_sha256": overlay.sha(folder / "result.json")}
+                collect.write(ledger, report)
+        if overlay.sha(executable) != report["executable_sha256"]:
+            raise RuntimeError("IndieHabits keyboard diagnostic product changed during collection")
+    if external.verify_checkout(checkout, PIN) != identity:
+        raise RuntimeError("Pinned IndieHabits checkout changed during the keyboard diagnostic")
+    report["complete"] = all(sample["status"] == "collected"
+                             for trial in report["samples"].values() for sample in trial.values())
+    collect.write(ledger, report)
+    return report
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkout", type=Path, required=True)
@@ -261,8 +312,11 @@ def main() -> int:
     mode.add_argument("--create-trace-diagnostic", action="store_true")
     mode.add_argument("--title-focus-diagnostic", action="store_true")
     mode.add_argument("--simultaneous-title-focus-diagnostic", action="store_true")
+    mode.add_argument("--keyboard-preview-diagnostic", action="store_true")
     args = parser.parse_args()
     try:
+        if args.keyboard_preview_diagnostic:
+            return 0 if run_keyboard_preview_diagnostic(args.checkout, args.out)["complete"] else 2
         if (args.gesture_diagnostic or args.create_trace_diagnostic or args.title_focus_diagnostic
                 or args.simultaneous_title_focus_diagnostic):
             result = run_gesture_diagnostic(

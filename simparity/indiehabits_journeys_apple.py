@@ -255,12 +255,69 @@ def _capture_create_trace(simctl: list[str], device: str, folder: Path) -> bool:
     return baseline
 
 
-def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bool = False) -> dict:
-    """Collect an unpaired Apple trial for an already verified application build."""
+def _keyboard_probe(source: bytes, arm: str) -> bytes:
+    preview = (b"            if let keyboardTop = try Self.onscreenKeyboardTop("
+               b"in: beforeDismissal, within: viewport) {\n")
+    press = (b'            try onlyVisible(app.buttons.matching(identifier: "Create"),\n'
+             b'                                description: "Create").press(forDuration: 0.12)\n')
+    if arm not in ("control", "visible") or source.count(preview) != 1 or source.count(press) != 1:
+        raise RuntimeError("Expected one IndieHabits keyboard preview site and a known arm")
+    skip_preview = b"true" if arm == "visible" else b"false"
+    observation = (
+        b"            let skipKeyboardPreview = " + skip_preview + b"\n"
+        b"            let keyboardTop = try Self.onscreenKeyboardTop(in: beforeDismissal, within: viewport)\n"
+        b"            guard keyboardTop != nil else {\n"
+        b'                throw ObservationError.invalid("The keyboard was not visible before Create")\n'
+        b"            }\n"
+        b"            if let keyboardTop, !skipKeyboardPreview {\n"
+    )
+    observed_press = (
+        b'            let createButton = try onlyVisible(app.buttons.matching(identifier: "Create"),\n'
+        b'                                               description: "Create")\n'
+        b"            let atCreate = app.debugDescription\n"
+        b'            defer { retainHierarchy(atCreate, named: "diagnostic-indiehabits-keyboard-at-create") }\n'
+        b"            let visibleAtCreate = try Self.onscreenKeyboardTop(in: atCreate, within: app.frame) != nil\n"
+        b"            guard visibleAtCreate == skipKeyboardPreview else {\n"
+        b'                throw ObservationError.invalid("The keyboard state changed before Create")\n'
+        b"            }\n"
+        b"            createButton.press(forDuration: 0.12)\n"
+    )
+    return source.replace(preview, observation, 1).replace(press, observed_press, 1)
+
+
+def _keyboard_observation(attachments: Path, device: str) -> Path:
+    matches = []
+    identifier = f"{SUITE}/{METHODS['completion']}"
+    for test in collect.read(attachments / "manifest.json"):
+        for item in test["attachments"]:
+            if not item["suggestedHumanReadableName"].startswith("diagnostic-indiehabits-keyboard-at-create_"):
+                continue
+            filename = item["exportedFileName"]
+            if (test["testIdentifier"].removesuffix("()") != identifier
+                    or item["deviceId"].upper() != device
+                    or Path(filename).name != filename or Path(filename).suffix != ".txt"):
+                raise RuntimeError("Unexpected IndieHabits keyboard observation identity")
+            path = attachments / filename
+            if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+                raise RuntimeError("Missing regular IndieHabits keyboard observation")
+            matches.append(path)
+    if len(matches) != 1:
+        raise RuntimeError("Expected one IndieHabits keyboard observation before Create")
+    return matches[0]
+
+
+def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bool = False,
+        keyboard_probe: str | None = None) -> dict:
+    """Collect unpaired XCTest evidence for an already verified application build."""
+    fixture = FIXTURE.read_bytes()
+    methods = METHODS
+    if keyboard_probe is not None:
+        fixture = _keyboard_probe(fixture, keyboard_probe)
+        methods = {"completion": METHODS["completion"]}
     output.mkdir()
     host = work / "host"
     shutil.copytree(reference.ROOT / "Countertop", host)
-    shutil.copyfile(FIXTURE, host / "CountertopUITests" / FIXTURE.name)
+    (host / "CountertopUITests" / FIXTURE.name).write_bytes(fixture)
     simctl = ["xcrun", "simctl"]
     listing = apple._invoke([*simctl, "list", "--json"], timeout=240)
     runtime, model = apple._destination(
@@ -270,7 +327,7 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
     journey_error = None
     traced_journeys = set()
     compiled = False
-    for journey, method in METHODS.items():
+    for journey, method in methods.items():
         folder = output / journey
         folder.mkdir()
         sim = apple._invoke([*simctl, "create", f"IndieHabits-{uuid4().hex[:12]}", model, runtime["identifier"]])
@@ -349,6 +406,12 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
                            "--path", bundle, "--output-path", folder / "attachments"])
             collect.write(folder / "saved-title-diagnostic.json",
                           _saved_title_diagnostic(simctl, device, TITLES[journey]))
+            if keyboard_probe is not None:
+                snapshot = _keyboard_observation(folder / "attachments", device)
+                collect.write(folder / "keyboard-probe.json", {
+                    "arm": keyboard_probe, "device": device, "filename": snapshot.name,
+                    "sha256": overlay.sha(snapshot),
+                })
             try:
                 result = replay(folder, journey, device, runtime, code)
             except RuntimeError as error:
@@ -362,17 +425,19 @@ def run(product: Path, output: Path, work: Path, trial: int, *, trace_create: bo
             apple._invoke([*simctl, "delete", device])
     if journey_error is not None:
         raise journey_error
-    if trace_create and traced_journeys != set(METHODS):
+    if trace_create and traced_journeys != set(methods):
         raise RuntimeError("IndieHabits Create trace is missing a simulator launch baseline")
-    if len({outcome["device"] for outcome in outcomes.values()}) != len(METHODS):
+    if len({outcome["device"] for outcome in outcomes.values()}) != len(methods):
         raise RuntimeError("Reused IndieHabits simulator")
     receipt = {
         "trial": trial, "profile": {"device": reference.DEVICE, "os": runtime["version"],
                                     "build": runtime["buildversion"]},
-        "fixture_sha256": overlay.sha(FIXTURE), "journeys": outcomes,
+        "fixture_sha256": collect.digest(fixture), "journeys": outcomes,
         "sha256": {file.relative_to(output).as_posix(): overlay.sha(file)
                    for file in sorted(output.rglob("*"))
                    if file.is_file() and BUNDLE not in file.relative_to(output).parts},
     }
+    if keyboard_probe is not None:
+        receipt["diagnostic"] = keyboard_probe
     collect.write(output / "result.json", receipt)
     return receipt
