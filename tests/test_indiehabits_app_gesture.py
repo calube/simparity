@@ -41,6 +41,20 @@ class IndieHabitsAppGestureTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "exactly one"):
             reference._trace_create(form, preferences + preferences)
 
+    def test_simultaneous_create_trace_changes_only_the_parent_gesture(self):
+        form = (b"import SwiftUI\n"
+                b"                    onAdd()\n                    dismiss()\n"
+                + STOCK
+                + b"            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), "
+                  b"to: nil, from: nil, for: nil)\n")
+        prefs = (b"import Foundation\n"
+                 b"        if let data = data(forKey: UserDefaults.habitsKey) {\n"
+                 b"            set(encodedData, forKey: UserDefaults.habitsKey)\n")
+        fixed_form, fixed_prefs = reference._trace_create(form, prefs)
+        test_form, test_prefs = reference._trace_create(form, prefs, simultaneous=True)
+        self.assertEqual(test_form, fixed_form.replace(STOCK, CANDIDATE, 1))
+        self.assertEqual(test_prefs, fixed_prefs)
+
     def test_title_focus_trace_observes_only_title_editing_without_changing_the_field(self):
         field = (b'                TextField(isEditing ? habit.title : '
                  b'"What do you want to get better at?", text: $habit.title)\n')

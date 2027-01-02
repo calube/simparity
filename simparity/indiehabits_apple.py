@@ -106,7 +106,14 @@ def run(checkout: Path, output: Path, *, journey_trial: int | None = None) -> di
     return result
 
 
-def _trace_create(form: bytes, preferences: bytes) -> tuple[bytes, bytes]:
+def _simultaneous_dismissal(form: bytes) -> bytes:
+    original = b"        .gesture(TapGesture().onEnded{\n"
+    if form.count(original) != 1:
+        raise RuntimeError("Expected exactly one IndieHabits navigation dismissal gesture")
+    return form.replace(original, b"        .simultaneousGesture(TapGesture().onEnded{\n", 1)
+
+
+def _trace_create(form: bytes, preferences: bytes, *, simultaneous: bool = False) -> tuple[bytes, bytes]:
     def insert_log(source: bytes, anchor: bytes, marker: str, *, before: bool = False) -> bytes:
         if source.count(anchor) != 1:
             raise RuntimeError(f"Expected exactly one IndieHabits trace point for {marker}")
@@ -133,7 +140,7 @@ def _trace_create(form: bytes, preferences: bytes) -> tuple[bytes, bytes]:
     set_habits = b"            set(encodedData, forKey: UserDefaults.habitsKey)\n"
     preferences = insert_log(preferences, set_habits, "create.preferences-set", before=True)
     preferences = insert_log(preferences, set_habits, "create.preferences-set-returned")
-    return form, preferences
+    return (_simultaneous_dismissal(form) if simultaneous else form), preferences
 
 
 def _trace_title_focus(form: bytes) -> bytes:
@@ -161,7 +168,8 @@ def _trace_title_focus(form: bytes) -> bytes:
 
 
 def run_gesture_diagnostic(checkout: Path, output: Path, *, trace_create: bool = False,
-                           trace_title_focus: bool = False) -> dict:
+                           trace_title_focus: bool = False, simultaneous_title_focus: bool = False) -> dict:
+    trace_title_focus = trace_title_focus or simultaneous_title_focus
     trace_create = trace_create or trace_title_focus
     checkout, output = checkout.resolve(), output.resolve()
     if output.is_relative_to(checkout):
@@ -171,7 +179,9 @@ def run_gesture_diagnostic(checkout: Path, output: Path, *, trace_create: bool =
     ledger = output / "diagnostic.json"
     report = {"kind": "indiehabits-app-gesture-diagnostic", "paired": False, "complete": False,
               "source": PIN["revision"], "source_sha256": identity[0], "samples": {}}
-    if trace_title_focus:
+    if simultaneous_title_focus:
+        report["kind"] = "indiehabits-simultaneous-title-focus-trace"
+    elif trace_title_focus:
         report["kind"] = "indiehabits-title-focus-trace"
     elif trace_create:
         report["kind"] = "indiehabits-original-create-trace"
@@ -189,7 +199,9 @@ def run_gesture_diagnostic(checkout: Path, output: Path, *, trace_create: bool =
         if trace_create:
             preferences = Path("HabitTracker/Habit.swift")
             original_preferences = (source / preferences).read_bytes()
-            modified, traced_preferences = _trace_create(before, original_preferences)
+            modified, traced_preferences = _trace_create(
+                before, original_preferences, simultaneous=simultaneous_title_focus,
+            )
             if trace_title_focus:
                 modified = _trace_title_focus(modified)
             (source / preferences).write_bytes(traced_preferences)
@@ -197,10 +209,7 @@ def run_gesture_diagnostic(checkout: Path, output: Path, *, trace_create: bool =
                                             "before_sha256": collect.digest(original_preferences),
                                             "after_sha256": collect.digest(traced_preferences)}
         else:
-            original = b"        .gesture(TapGesture().onEnded{\n"
-            if before.count(original) != 1:
-                raise RuntimeError("Expected exactly one IndieHabits navigation dismissal gesture")
-            modified = before.replace(original, b"        .simultaneousGesture(TapGesture().onEnded{\n")
+            modified = _simultaneous_dismissal(before)
         path.write_bytes(modified)
         patched = external.source_inventory(source, inventory)
 
@@ -251,11 +260,16 @@ def main() -> int:
     mode.add_argument("--gesture-diagnostic", action="store_true")
     mode.add_argument("--create-trace-diagnostic", action="store_true")
     mode.add_argument("--title-focus-diagnostic", action="store_true")
+    mode.add_argument("--simultaneous-title-focus-diagnostic", action="store_true")
     args = parser.parse_args()
     try:
-        if args.gesture_diagnostic or args.create_trace_diagnostic or args.title_focus_diagnostic:
-            result = run_gesture_diagnostic(args.checkout, args.out, trace_create=args.create_trace_diagnostic,
-                                            trace_title_focus=args.title_focus_diagnostic)
+        if (args.gesture_diagnostic or args.create_trace_diagnostic or args.title_focus_diagnostic
+                or args.simultaneous_title_focus_diagnostic):
+            result = run_gesture_diagnostic(
+                args.checkout, args.out, trace_create=args.create_trace_diagnostic,
+                trace_title_focus=args.title_focus_diagnostic,
+                simultaneous_title_focus=args.simultaneous_title_focus_diagnostic,
+            )
             return 0 if result["complete"] else 2
         result = run(args.checkout, args.out, journey_trial=args.journey_trial)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as error:
