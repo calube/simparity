@@ -207,7 +207,7 @@ jobs:
         run: |
           python3 experiments/cohort2/extend.py runs/tap-fixture
           cd runs/tap-fixture
-          python3 -m simparity.diagnose_taps --require-arm64 --out runs/apple-tap-diagnostic
+          python3 -m simparity.diagnose_taps --require-arm64 --out runs/apple-tap-diagnostic --trace-remount
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -379,9 +379,54 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  view-lifecycle-switch-diagnostic:
+    name: Anchor the unscored ViewLifecycle press to the application, trial ${{ matrix.trial }}
+    needs: [collect, compare, compare-cohort2]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'codex/simparity-indiehabits-native-smoke' &&
+      github.event.pull_request.draft
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3]
+    runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Collect application-relative press evidence
+        run: |
+          set -eu
+          revision=$(python3 -c 'from pathlib import Path; from simparity.external import load_manifest; print(load_manifest(Path("experiments/external/view-lifecycle.json"))["revision"])')
+          mkdir -p runs/external
+          git init -q runs/external/ViewLifecycle-source
+          git -C runs/external/ViewLifecycle-source fetch --depth=1 https://github.com/ole/swiftui-view-lifecycle.git "$revision"
+          git -C runs/external/ViewLifecycle-source checkout --detach FETCH_HEAD
+          python3 -m simparity.external_apple \
+            --require-pilot-profile --application-relative-press \
+            --manifest experiments/external/view-lifecycle.json \
+            --checkout runs/external/ViewLifecycle-source \
+            --out runs/external/ViewLifecycle-switch-diagnostic
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: view-lifecycle-switch-diagnostic-trial-${{ matrix.trial }}
+          path: runs/external/ViewLifecycle-switch-diagnostic
+          if-no-files-found: warn
+          retention-days: 14
+
   habittracking-apple-build:
     name: Build unchanged HabitTracking with the Apple simulator SDK
     needs: [external-view-lifecycle-apple]
+    if: ${{ !cancelled() && (needs.external-view-lifecycle-apple.result == 'success' || needs.external-view-lifecycle-apple.result == 'failure') }}
     runs-on: macos-15-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -415,6 +460,7 @@ jobs:
   habittracking-apple-journeys:
     name: Collect Apple HabitTracking trial ${{ matrix.trial }}
     needs: [habittracking-apple-build]
+    if: ${{ !cancelled() && needs.habittracking-apple-build.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -535,4 +581,216 @@ jobs:
           name: indiehabits-apple-build
           path: runs/external/IndieHabits-apple
           if-no-files-found: error
+          retention-days: 14
+
+  indiehabits-apple-journeys:
+    name: Collect Apple IndieHabits trial ${{ matrix.trial }}
+    needs: [indiehabits-apple-build]
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3]
+    runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Run save and completion on fresh simulators
+        env:
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          set -eu
+          revision=$(python3 -c 'from simparity.indiehabits_apple import PIN; print(PIN["revision"])')
+          source=runs/external/IndieHabits-source
+          mkdir -p "$source"
+          git init -q "$source"
+          git -C "$source" fetch --depth=1 https://github.com/saikatkumardey/habithub.git "$revision"
+          git -C "$source" checkout --detach FETCH_HEAD
+          status=0
+          output=runs/external/IndieHabits-apple-journeys
+          python3 -m simparity.indiehabits_apple --journey-trial "$TRIAL" --checkout "$source" \
+            --out "$output" || status=$?
+          test "$status" -le 1
+          test -s "$output/result.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: indiehabits-apple-journeys-${{ matrix.trial }}
+          path: runs/external/IndieHabits-apple-journeys
+          if-no-files-found: error
+          retention-days: 14
+
+  indiehabits-create-diagnostic:
+    name: Isolate the Apple Create button gesture
+    needs: harness
+    if: github.event_name == 'pull_request' && github.head_ref == 'codex/simparity-indiehabits-native-smoke'
+    runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Compare unscored native Create tap and press
+        run: |
+          set -eu
+          revision=$(python3 -c 'from simparity.indiehabits_apple import PIN; print(PIN["revision"])')
+          source=runs/external/IndieHabits-source
+          mkdir -p "$source"
+          git init -q "$source"
+          git -C "$source" fetch --depth=1 https://github.com/saikatkumardey/habithub.git "$revision"
+          git -C "$source" checkout --detach FETCH_HEAD
+          python3 -m simparity.indiehabits_apple --create-activation-diagnostic --checkout "$source" \
+            --out runs/external/indiehabits-create-activation
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: indiehabits-create-activation
+          path: runs/external/indiehabits-create-activation
+          if-no-files-found: error
+          retention-days: 14
+
+  indiehabits-linux-journeys:
+    name: Collect the fixed IndieHabits Linux journeys
+    needs: [harness]
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 40
+    steps:
+      - name: Prepare Debian
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            python3 bash ca-certificates curl tar gzip xz-utils dpkg coreutils procps \
+            build-essential git file fontconfig adwaita-icon-theme fonts-dejavu-core \
+            libatomic1 libcurl4t64 libedit2 libffi8 libicu76 libncurses6 libpfm4 \
+            libsqlite3-0 libstdc++6 libtinfo6 libuuid1 libxml2 libz3-4 libzstd1 zlib1g
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 setup.py
+      - name: Build the pinned IndieHabits runtime
+        run: |
+          set -eu
+          revision=$(python3 -c 'from simparity.indiehabits_journeys_linux import SDK_SOURCE; print(SDK_SOURCE)')
+          source=runs/external/IndieHabits-sdk-source
+          mkdir -p "$source"
+          git init -q "$source"
+          git -C "$source" fetch --depth=1 https://github.com/kolabs-dev/isim.git "$revision"
+          git -C "$source" checkout --detach FETCH_HEAD
+          python3 -m experiments.external.indiehabits.build_runtime --source "$source" \
+            --tools .tools --out runs/external/IndieHabits-sdk
+      - name: Run save and completion on fresh Linux devices
+        run: |
+          set -eu
+          revision=$(python3 -c 'from simparity.indiehabits_apple import PIN; print(PIN["revision"])')
+          source=runs/external/IndieHabits-source
+          mkdir -p "$source"
+          git init -q "$source"
+          git -C "$source" fetch --depth=1 https://github.com/saikatkumardey/habithub.git "$revision"
+          git -C "$source" checkout --detach FETCH_HEAD
+          status=0
+          output=runs/external/IndieHabits-linux-journeys
+          python3 -m simparity.indiehabits_journeys_linux --checkout "$source" --tools .tools \
+            --runtime runs/external/IndieHabits-sdk/runtime \
+            --out "$output" || status=$?
+          test "$status" -le 1
+          test -s "$output/result.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: indiehabits-linux-journeys
+          path: runs/external/IndieHabits-linux-journeys
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: indiehabits-linux-runtime-diagnostics
+          path: runs/external/IndieHabits-sdk/*.log
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Test unscored Linux Create touch cancellation
+        id: linux-create
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'codex/simparity-indiehabits-native-smoke' &&
+          github.event.pull_request.draft
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          python3 -m simparity.diagnose_indiehabits_create_linux \
+            --runtime runs/external/IndieHabits-sdk/runtime --tools .tools \
+            --routing-source runs/external/IndieHabits-sdk-source \
+            --out runs/external/indiehabits-linux-create-cancellation
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.linux-create.outcome == 'success' || steps.linux-create.outcome == 'failure'
+        continue-on-error: true
+        with:
+          name: indiehabits-linux-create-cancellation
+          path: runs/external/indiehabits-linux-create-cancellation
+          if-no-files-found: error
+          retention-days: 14
+
+  compare-indiehabits:
+    name: Compare the fixed IndieHabits journeys
+    needs: [indiehabits-linux-journeys, indiehabits-apple-journeys]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require successful collection jobs
+        if: needs.indiehabits-linux-journeys.result != 'success' || needs.indiehabits-apple-journeys.result != 'success'
+        run: |
+          echo 'IndieHabits collection did not produce a complete paired inventory.'
+          exit 2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: indiehabits-linux-journeys
+          path: runs/external/indiehabits-linux-journeys
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: indiehabits-apple-journeys-1
+          path: runs/external/indiehabits-apple-journeys-1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: indiehabits-apple-journeys-2
+          path: runs/external/indiehabits-apple-journeys-2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: indiehabits-apple-journeys-3
+          path: runs/external/indiehabits-apple-journeys-3
+      - name: Replay IndieHabits evidence
+        shell: bash
+        run: |
+          python3 -m simparity.indiehabits_compare --linux runs/external/indiehabits-linux-journeys \
+            --apple runs/external/indiehabits-apple-journeys-{1,2,3} --out runs/external/indiehabits-scorecard
+      - name: Publish IndieHabits comparison
+        if: always()
+        run: |
+          if test -f runs/external/indiehabits-scorecard/summary.md; then
+            cat runs/external/indiehabits-scorecard/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Incomplete or invalid IndieHabits journey evidence.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: indiehabits-scorecard
+          path: runs/external/indiehabits-scorecard
+          if-no-files-found: warn
           retention-days: 14

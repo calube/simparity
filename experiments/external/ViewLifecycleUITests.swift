@@ -27,7 +27,9 @@ final class ViewLifecycleUITests: XCTestCase {
         target.lifetime = .keepAlways
         add(target)
         // Use XCTest's press path with the same 50 ms down/up timing measured for a tap.
-        app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)
+        let switchOffset = CGVector(dx: (actuator.x - switchFrame.minX) / switchFrame.width,
+                                    dy: (actuator.y - switchFrame.minY) / switchFrame.height)
+        toggle.coordinate(withNormalizedOffset: switchOffset).press(forDuration: 0.05)
         Thread.sleep(forTimeInterval: 0.5)
         let after = try conditionalState(app, toggle)
         try retain([before, after], named: "conditional-content")
@@ -73,17 +75,14 @@ final class ViewLifecycleUITests: XCTestCase {
         guard entry.firstMatch.waitForExistence(timeout: 3), entry.count == 1 else {
             throw ObservationError.navigationUnavailable
         }
-        // The visible list row can have an invalid XCTest hit point after a relaunch.
-        // Use its frame for one tap without invoking XCTest's scroll-to-visible fallback.
         let rowFrame = entry.firstMatch.frame
         let appFrame = app.frame
         guard !rowFrame.isEmpty, !appFrame.isEmpty, appFrame.contains(rowFrame) else {
             throw ObservationError.navigationUnavailable
         }
-        app.coordinate(withNormalizedOffset: CGVector(
-            dx: (rowFrame.midX - appFrame.minX) / appFrame.width,
-            dy: (rowFrame.midY - appFrame.minY) / appFrame.height
-        )).tap()
+        // XCTest snapshots can report the row and app at different scales after relaunch.
+        // Anchor the tap to the row so XCTest resolves both the frame and its center.
+        entry.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let switches = app.switches.matching(identifier: "if/else toggle")
         guard switches.firstMatch.waitForExistence(timeout: 3), switches.count == 1 else {
             throw ObservationError.switchUnavailable

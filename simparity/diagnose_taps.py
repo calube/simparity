@@ -1,4 +1,4 @@
-"""Isolate cohort-2 state and presentation taps without producing a score."""
+"""Isolate cohort-2 taps without producing a score."""
 import argparse
 from pathlib import Path
 import platform
@@ -20,6 +20,8 @@ SELECTORS = {
     "text.unicodeLabel": "CountertopUITests/CountertopUITests/testUnicodeLabel",
 }
 TAP_PROBES = ("state.reinsert", "presentation.dismissal", "text.unicodeLabel")
+REMOUNT_PROBE = "lifecycle.appearanceOnRemount"
+REMOUNT_SELECTOR = "CountertopUITests/CountertopUITests/testAppearanceOnRemount"
 COUNTER_SOURCE = "Countertop/SwiftUIProbes.swift"
 
 
@@ -46,8 +48,38 @@ def instrument_counter(source: bytes) -> bytes:
             .replace(button, traced))
 
 
-def validate(results, messages, variant):
-    methods = {key: path.rsplit("/", 1)[-1] for key, path in SELECTORS.items()}
+def instrument_remount(source: bytes) -> bytes:
+    declaration = b"private struct WorkItem: View {\n"
+    appearance = b"            .onAppear { appearances += 1 }"
+    button = b'            Button("Mount") { mounted.toggle() }.accessibilityIdentifier("mount")'
+    collect.require(all(source.count(site) == 1 for site in (declaration, appearance, button))
+                    and source.startswith(b"import Foundation\nimport OSLog\n"),
+                    "Remount instrumentation site changed")
+    logger = (b'private let remountTrace = Logger(subsystem: "org.simparity.tap-diagnostic", '
+              b'category: "remount")\n\n')
+    traced_appearance = (
+        b'            .onAppear {\n'
+        b'                appearances += 1\n'
+        b'                remountTrace.notice("simparity.remount.appear count=\\(appearances, privacy: .public)")\n'
+        b'            }'
+    )
+    traced_button = (
+        b'            Button("Mount") {\n'
+        b'                mounted.toggle()\n'
+        b'                remountTrace.notice("simparity.remount.toggle mounted=\\(String(mounted), privacy: .public)")\n'
+        b'            }.accessibilityIdentifier("mount")'
+    )
+    return (source.replace(declaration, logger + declaration)
+            .replace(appearance, traced_appearance)
+            .replace(button, traced_button))
+
+
+def selectors(trace_remount):
+    return {**SELECTORS, REMOUNT_PROBE: REMOUNT_SELECTOR} if trace_remount else SELECTORS
+
+
+def validate(results, messages, variant, *, trace_remount=False):
+    methods = {key: path.rsplit("/", 1)[-1] for key, path in selectors(trace_remount).items()}
     collect.require(set(results) == set(methods.values()) and set(results.values()) <= {"pass", "fail"},
                     "Incomplete tap diagnostic test inventory")
     named = {key: results[method] for key, method in methods.items()}
@@ -61,12 +93,13 @@ def validate(results, messages, variant):
     return named
 
 
-def run(out: Path, *, require_arm64: bool = False):
+def run(out: Path, *, require_arm64: bool = False, trace_remount: bool = False):
     collect.require(collect.SUITE.get("version") == "2-exploratory", "Materialize the expanded cohort first")
     collect.require(platform.system() == "Darwin", "tap diagnostic requires macOS and Xcode")
     if require_arm64:
         collect.require_arm64_host()
-    collect.require(all(collect.CASES.get(k) == v.rsplit("/", 1)[-1] for k, v in SELECTORS.items()),
+    selected = selectors(trace_remount)
+    collect.require(all(collect.CASES.get(k) == v.rsplit("/", 1)[-1] for k, v in selected.items()),
                     "Diagnostic selector no longer matches the fixed suite")
     out = out.resolve()
     collect.require(not out.is_relative_to(collect.ROOT / "Countertop"),
@@ -74,7 +107,8 @@ def run(out: Path, *, require_arm64: bool = False):
     identity = collect.contract()
     out.mkdir(parents=True, exist_ok=False)
     ledger = out / "diagnostic.json"
-    report = {"kind": "tap-isolation", "backend": "apple", "paired": False,
+    kind = "tap-remount-isolation" if trace_remount else "tap-isolation"
+    report = {"kind": kind, "backend": "apple", "paired": False,
               "contract": identity, "complete": False, "samples": {}}
     collect.write(ledger, report)
     seen = set()
@@ -86,6 +120,8 @@ def run(out: Path, *, require_arm64: bool = False):
             collect.require(collect.fingerprint(files) == identity["fixtures"][variant],
                             "Diagnostic source changed mid-run")
             files[COUNTER_SOURCE] = instrument_counter(files[COUNTER_SOURCE])
+            if trace_remount:
+                files[COUNTER_SOURCE] = instrument_remount(files[COUNTER_SOURCE])
             instrumented = collect.fingerprint(files)
             started = time.monotonic()
             with tempfile.TemporaryDirectory(prefix="simparity-tap-") as tmp:
@@ -96,7 +132,7 @@ def run(out: Path, *, require_arm64: bool = False):
                     path.write_bytes(content)
                 results = apple.run(project, dest, collect.SUITE["device"], collect.SUITE["os_major"],
                                     test_timeout=collect.apple_test_timeout(),
-                                    only_testing=tuple(SELECTORS.values()), capture_counter_trace=True)
+                                    only_testing=tuple(selected.values()), capture_counter_trace=True)
             meta = collect.read(dest / "apple.json")
             udid = uuid.UUID(meta["udid"])
             version = {k: v for k, v in meta.items() if k not in ("test_exit", "udid", "failure_messages")}
@@ -110,7 +146,7 @@ def run(out: Path, *, require_arm64: bool = False):
             collect.require(b"simparity.counter.appear count=0" in trace,
                             "Counter trace is missing its launch marker")
             report["samples"][dest.name] = {
-                "results": validate(results, meta["failure_messages"], variant),
+                "results": validate(results, meta["failure_messages"], variant, trace_remount=trace_remount),
                 "files": {**collect.raw_hashes(dest, "apple"), "counter-trace.log": collect.digest(trace)},
                 "instrumented_fixture": instrumented,
                 "seconds": round(time.monotonic() - started, 3),
@@ -126,16 +162,19 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--require-arm64", action="store_true",
                         help="Require ARM64 with the iOS and Xcode builds from the Intel diagnostic")
+    parser.add_argument("--trace-remount", action="store_true",
+                        help="Trace the Mount action and appearance callback in the unscored fixture")
     args = parser.parse_args()
     try:
-        report = run(args.out, require_arm64=args.require_arm64)
+        report = run(args.out, require_arm64=args.require_arm64, trace_remount=args.trace_remount)
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print(f"Incomplete tap diagnostic: {exc}", file=sys.stderr)
         return 2
+    probes = (*TAP_PROBES, REMOUNT_PROBE) if args.trace_remount else TAP_PROBES
     for key, sample in report["samples"].items():
-        print(key, *(sample["results"][name] for name in TAP_PROBES))
+        print(key, *(sample["results"][name] for name in probes))
     return int(any(sample["results"][name] != "pass" for sample in report["samples"].values()
-                   for name in TAP_PROBES))
+                   for name in probes))
 
 
 if __name__ == "__main__":

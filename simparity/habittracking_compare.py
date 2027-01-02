@@ -1,15 +1,11 @@
 """Replay the fixed HabitTracking journeys from complete, same-attempt artifacts."""
 import argparse
 from collections import Counter
-from contextlib import closing
 import math
 from pathlib import Path
-import plistlib
 import re
-import sqlite3
 import sys
 from uuid import UUID
-from xml.parsers.expat import ExpatError
 
 from . import collect, compare, external_apple, habittracking_journeys_apple as apple
 from . import habittracking_journeys_linux as linux, habittracking_linux as compiler, overlay
@@ -36,48 +32,6 @@ def _verify_files(directory: Path, expected: dict, *, apple_bundle: bool = False
         if path.is_file():
             actual[relative.as_posix()] = overlay.sha(path)
     collect.require(actual and actual == expected, "HabitTracking artifact bytes do not match")
-
-
-def _verify_xcresult(bundle: Path) -> str:
-    message = f"Incomplete HabitTracking XCResult: {bundle.parent.name}"
-    try:
-        with (bundle / "Info.plist").open("rb") as plist:
-            root = plistlib.load(plist)["rootId"]["hash"]
-        with (bundle / "database.sqlite3").open("rb") as database:
-            header = database.read(16)
-    except (OSError, KeyError, TypeError, ValueError, ExpatError) as error:
-        raise ValueError(message) from error
-    collect.require(header == b"SQLite format 3\0", message)
-    collect.require(isinstance(root, str) and re.fullmatch(r"0~[A-Za-z0-9_-]+={0,2}", root), message)
-    for prefix in ("data.", "refs."):
-        blob = bundle / "Data" / (prefix + root)
-        collect.require(blob.is_file() and blob.stat().st_size > 0, message)
-    return root
-
-
-def _verify_native_outcome(bundle: Path, journey: str, device: str, profile: dict, outcome: str) -> None:
-    database = (bundle / "database.sqlite3").absolute().as_uri()
-    try:
-        with closing(sqlite3.connect(database + "?mode=ro&immutable=1", uri=True)) as connection:
-            connection.execute("PRAGMA trusted_schema = OFF")
-            destinations = connection.execute("""
-                SELECT device.identifier, device.modelName, destination.architecture,
-                       device.operatingSystemVersionWithBuildNumber
-                FROM RunDestinations AS destination
-                LEFT JOIN Devices AS device ON device.rowid = destination.device_fk
-            """).fetchmany(2)
-            results = connection.execute("""
-                SELECT test.identifier, run.result
-                FROM TestCaseRuns AS run
-                LEFT JOIN TestCases AS test ON test.rowid = run.testCase_fk
-            """).fetchmany(2)
-    except sqlite3.DatabaseError as error:
-        raise ValueError("Cannot read the HabitTracking native XCTest result") from error
-    expected_device = (device, profile["device"], profile["architecture"], f"{profile['os']} ({profile['build']})")
-    expected_test = f"{apple.CLASS}/{apple.METHODS[journey]}()"
-    expected_result = {"pass": "Success", "fail": "Failure"}[outcome]
-    collect.require(destinations == [expected_device] and results == [(expected_test, expected_result)],
-                    "HabitTracking native XCResult disagrees with the XCTest export")
 
 
 def _elapsed(record: dict) -> float:
@@ -170,12 +124,15 @@ def _apple(directories: list[Path]) -> tuple[list, list]:
             collect.require(device not in devices, "HabitTracking Apple simulator reused")
             devices.add(device)
             raw = folder / journey
-            root = _verify_xcresult(raw / "HabitTracking.xcresult")
+            bundle = raw / "HabitTracking.xcresult"
+            root = external_apple.verify_xcresult(bundle)
             collect.require(root not in native_roots, "HabitTracking native XCResult reused")
             native_roots.add(root)
             result = apple._result(collect.read(raw / "tests.json"), journey,
                                    str(device).upper(), runtime, declared["exit"])
-            _verify_native_outcome(raw / "HabitTracking.xcresult", journey, str(device).upper(), profile, result)
+            external_apple.verify_native_outcome(
+                bundle, f"{apple.CLASS}/{apple.METHODS[journey]}()", str(device).upper(), profile, result,
+            )
             apple._replay(raw / "attachments", journey, result, str(device).upper())
             collect.require(result == declared["result"], "HabitTracking Apple observation disagrees")
             observed[journey] = result

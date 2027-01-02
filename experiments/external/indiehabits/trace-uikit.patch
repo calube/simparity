@@ -1,0 +1,74 @@
+diff --git a/isim/frameworks/UIKit/UIApplication.m b/isim/frameworks/UIKit/UIApplication.m
+index d0468aabfd04d3aa67eee3ae4d6d8e412d01292b..4d36c361c952be18fb236e85ec630dfe4824a536 100644
+--- a/isim/frameworks/UIKit/UIApplication.m
++++ b/isim/frameworks/UIKit/UIApplication.m
+@@ -948,2 +948,5 @@ static UIEvent *cur_event;
+ static BOOL touch_cancelled;
++static BOOL simparityCreatePress;
++static UIGestureRecognizer *simparityCreateAncestor;
++static NSUInteger simparityCreateNotifications;
+ static NSMutableDictionary<NSNumber *, UITouch *> *active_touches;     /* finger -> touch */
+@@ -954,2 +957,3 @@ static BOOL view_gets_touch(UITouch *t);
+ void isim_ui_gesture_recognized(UIGestureRecognizer *g) {
++    if (g == simparityCreateAncestor) simparityCreateNotifications++;
+     if (g.state == UIGestureRecognizerStateBegan && [cur_gestures containsObject:g]) {
+@@ -1129,2 +1133,8 @@ static void handle_touch(const struct isim_event *ev) {
+         for (UIView *v = hit; v; v = v.superview) if ([v isKindOfClass:[UIControl class]] && ((UIControl *)v).enabled) { control = (UIControl *)v; break; }
++        NSLog(@"simparity.touch begin x=%.1f y=%.1f hit=%@ control=%@",
++              p.x, p.y, NSStringFromClass(hit.class), control ? NSStringFromClass(control.class) : @"none");
++        simparityCreatePress = hit == control && fabs(p.x - 350.5) < 0.05 && fabs(p.y - 91.0) < 0.05
++            && [NSStringFromClass(hit.class) isEqualToString:@"SwiftUI._SUIControl"];
++        simparityCreateAncestor = nil;
++        simparityCreateNotifications = 0;
+         BOOL aboveControl = NO;
+@@ -1136,3 +1146,12 @@ static void handle_touch(const struct isim_event *ev) {
+             for (UIGestureRecognizer *g in v.gestureRecognizers) {
+-                if (!g.enabled || (aboveControl && [g isKindOfClass:[UITapGestureRecognizer class]] && !g._isim_takesControlTaps)) continue;
++                if (!g.enabled) continue;
++                if (aboveControl && [g isKindOfClass:[UITapGestureRecognizer class]] && !g._isim_takesControlTaps) {
++                    // Restrict the experiment to the reduced fixture's observed Create button press.
++                    BOOL diagnosticCreate = simparityCreatePress
++                        && [NSStringFromClass(v.class) isEqualToString:@"SwiftUI._SUIGestureView"];
++                    NSLog(@"simparity.touch %@ view=%@ tap=%@ above_control=1",
++                          diagnosticCreate ? @"overridden" : @"excluded",
++                          NSStringFromClass(v.class), NSStringFromClass(g.class));
++                    if (!diagnosticCreate) continue;
++                }
+                 if ([v isKindOfClass:[UIScrollView class]] && g == ((UIScrollView *)v).panGestureRecognizer) {
+@@ -1145,2 +1164,9 @@ static void handle_touch(const struct isim_event *ev) {
+                 [cur_gestures addObject:g];
++                if ([g isKindOfClass:[UITapGestureRecognizer class]]) {
++                    if (simparityCreatePress && aboveControl
++                            && [NSStringFromClass(v.class) isEqualToString:@"SwiftUI._SUIGestureView"])
++                        simparityCreateAncestor = g;
++                    NSLog(@"simparity.touch admitted view=%@ tap=%@ above_control=%d",
++                          NSStringFromClass(v.class), NSStringFromClass(g.class), aboveControl);
++                }
+             }
+@@ -1148,2 +1174,3 @@ static void handle_touch(const struct isim_event *ev) {
+         }
++        NSLog(@"simparity.touch end admitted_recognizers=%lu", (unsigned long)cur_gestures.count);
+     }
+@@ -1167,2 +1194,3 @@ static void handle_touch(const struct isim_event *ev) {
+     if (phase == UITouchPhaseBegan && toView) [v touchesBegan:set withEvent:e];
++    BOOL simparityForcedCancellation = NO;
+     for (UIGestureRecognizer *g in [cur_gestures copy]) {
+@@ -1172,3 +1200,18 @@ static void handle_touch(const struct isim_event *ev) {
+         [g _isim_setLastEvent:e];
++        BOOL forceCreateCancellation = phase == UITouchPhaseEnded && t == cur_touch
++            && g == simparityCreateAncestor && !g._isim_takesControlTaps && !g.cancelsTouchesInView;
++        if (forceCreateCancellation) {
++            g.cancelsTouchesInView = YES;
++            simparityForcedCancellation = g.cancelsTouchesInView;
++        }
+         [g _isim_touch:t phase:phase event:e];
++        if (forceCreateCancellation) g.cancelsTouchesInView = NO;
++    }
++    if (phase == UITouchPhaseEnded && t == cur_touch && simparityCreatePress) {
++        NSLog(@"simparity.delivery notifications=%lu cancels=%d cancelled=%d view_ended=%d forced=%d",
++              (unsigned long)simparityCreateNotifications,
++              simparityForcedCancellation || simparityCreateAncestor.cancelsTouchesInView,
++              touch_cancelled, !touch_cancelled && toView, simparityForcedCancellation);
++        simparityCreatePress = NO;
++        simparityCreateAncestor = nil;
+     }

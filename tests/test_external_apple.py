@@ -1,12 +1,14 @@
 import json
 from pathlib import Path
 import plistlib
+import sqlite3
+from contextlib import closing
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from simparity import external_apple
+from simparity import collect, external_apple
 
 
 UDID = "E4CA5350-4867-4820-801F-8CC5A0721CE7"
@@ -102,6 +104,8 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         }
 
         conflicting_export = False
+        native_conflict = None
+        test_commands = []
 
         def invoke(args, **kwargs):
             if args[:2] == ["xcodebuild", "-version"]:
@@ -121,16 +125,41 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
                 (destination / "manifest.json").write_text("[]")
             return SimpleNamespace(returncode=0)
 
-        def log(args, *unused):
+        def log(args, path, timeout):
             if args[:2] == ["xcodebuild", "build"]:
                 derived = Path(args[args.index("-derivedDataPath") + 1])
                 info = derived / "Build/Products/Debug-iphonesimulator/App.app/Info.plist"
                 info.parent.mkdir(parents=True)
                 info.write_bytes(plistlib.dumps({"CFBundleIdentifier": external_apple.BUNDLE_ID}))
-            if args[:2] == ["xcodebuild", "test"]:
+            if args[0] == "xcodebuild" and args[1] != "build":
+                test_commands.append((args[1], timeout, path.name))
+            if args[0] == "xcodebuild" and args[1] in ("test", "test-without-building"):
                 bundle = Path(args[args.index("-resultBundlePath") + 1])
                 bundle.mkdir()
-                (bundle / "Info.plist").touch()
+                root_id = "0~viewLifecycleNative"
+                (bundle / "Info.plist").write_bytes(plistlib.dumps({"rootId": {"hash": root_id}}))
+                (bundle / "Data").mkdir()
+                for prefix in ("data.", "refs."):
+                    (bundle / "Data" / (prefix + root_id)).write_bytes(b"native")
+                with closing(sqlite3.connect(bundle / "database.sqlite3")) as database:
+                    database.executescript("""
+                        CREATE TABLE Devices(identifier TEXT, modelName TEXT,
+                                             operatingSystemVersionWithBuildNumber TEXT);
+                        CREATE TABLE RunDestinations(device_fk INTEGER, architecture TEXT);
+                        CREATE TABLE TestCases(identifier TEXT);
+                        CREATE TABLE TestCaseRuns(testCase_fk INTEGER, result TEXT);
+                    """)
+                    database.execute("INSERT INTO Devices VALUES (?, ?, ?)",
+                                     (UDID, "iPhone 15", "18.6 (22G86)"))
+                    database.execute("INSERT INTO RunDestinations VALUES (1, 'x86_64')")
+                    for index, test in enumerate(external_apple.TESTS, 1):
+                        database.execute("INSERT INTO TestCases VALUES (?)",
+                                         (f"ViewLifecycleUITests/{test}()",))
+                        status = "Failure" if index == 1 and native_conflict == "outcome" else "Success"
+                        database.execute("INSERT INTO TestCaseRuns VALUES (?, ?)", (index, status))
+                    if native_conflict == "duplicate":
+                        database.execute("INSERT INTO TestCaseRuns VALUES (1, 'Success')")
+                    database.commit()
             return 0
 
         runtime = dict(RUNTIME, identifier="iOS-18-6")
@@ -147,14 +176,44 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
                 external_apple.run(manifest, root / "source", root / "conflicting")
             self.assertFalse((root / "conflicting" / "result.json").exists())
             conflicting_export = False
+            for native_conflict in ("outcome", "duplicate"):
+                with self.subTest(native_conflict=native_conflict):
+                    with (patch.object(external_apple, "validate_attachments"),
+                          self.assertRaisesRegex(ValueError, "native XCResult disagrees")):
+                        external_apple.run(manifest, root / "source", root / native_conflict)
+                    self.assertFalse((root / native_conflict / "result.json").exists())
+            native_conflict = None
             with (patch.object(external_apple, "validate_attachments"),
                   patch.object(external_apple.time, "monotonic",
-                               side_effect=[100.0, 107.0, 112.0, 115.0, 118.0, 123.0])):
+                               side_effect=[100.0, 107.0, 112.0, 115.0, 116.5, 118.0, 123.0])):
                 result = external_apple.run(manifest, root / "source", root / "complete")
             self.assertEqual(result, json.loads((root / "complete/result.json").read_text()))
+            self.assertEqual(test_commands[-2:], [("build-for-testing", 900, "test-build.log"),
+                                                  ("test-without-building", 898.5, "xcodebuild.log")])
             self.assertEqual(result["collection_seconds"], 23.0)
+            self.assertEqual((result["test_host_build_seconds"], result["test_execution_seconds"]), (1.5, 1.5))
             self.assertEqual((result["build_seconds"], result["test_seconds"]), (5.0, 3.0))
             self.assertFalse(result["paired"])
+            self.assertNotIn("diagnostic", result)
+            with (patch.object(external_apple, "validate_attachments"),
+                  patch.object(external_apple.time, "monotonic",
+                               side_effect=[100.0, 107.0, 112.0, 115.0, 116.5, 118.0, 123.0])):
+                diagnostic = external_apple.run(
+                    manifest, root / "source", root / "diagnostic", application_relative_press=True,
+                )
+            self.assertEqual(diagnostic["outcome"], "diagnostic_sample")
+            self.assertEqual(diagnostic["diagnostic"], "application-relative-press")
+            self.assertFalse(diagnostic["paired"])
+            self.assertEqual(diagnostic["journeys"], result["journeys"])
+            self.assertEqual(diagnostic["test_seconds"], result["test_seconds"])
+            self.assertNotEqual(diagnostic["probe_sha256"], collect.digest(external_apple.PROBE.read_bytes()))
+            with (patch.object(external_apple.time, "monotonic",
+                               side_effect=[100.0, 107.0, 112.0, 115.0, 1015.0]),
+                  self.assertRaisesRegex(RuntimeError, "exhausted the XCTest budget")):
+                external_apple.run(manifest, root / "source", root / "exhausted")
+            self.assertEqual(test_commands[-1], ("build-for-testing", 900, "test-build.log"))
+            self.assertFalse((root / "exhausted/result.json").exists())
+
 
     def test_conditional_probe_dispatches_one_50_millisecond_switch_touch(self):
         probe = external_apple.PROBE.read_text().split("func testElapsedTime", 1)[0]
@@ -162,12 +221,51 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         self.assertIn("appFrame.contains(switchFrame)", probe)
         self.assertIn("switchFrame.maxX - switchFrame.height * 1.25", probe)
         self.assertIn("switchFrame.contains(actuator)", probe)
-        self.assertIn("app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)", probe)
+        self.assertIn("toggle.coordinate(withNormalizedOffset: switchOffset).press(forDuration: 0.05)", probe)
         self.assertEqual(probe.count(".press("), 1)
         self.assertNotIn(".tap()", probe)
         self.assertEqual(probe.count("Thread.sleep(forTimeInterval: 0.5)"), 2)
         self.assertIn('XCTAssertEqual(before, ConditionalState(switchOn: true, branch: "on"))', probe)
         self.assertIn('XCTAssertEqual(after, ConditionalState(switchOn: false, branch: "off"))', probe)
+
+    def test_application_relative_press_changes_only_the_coordinate_anchor(self):
+        stock = external_apple.PROBE.read_bytes()
+        with TemporaryDirectory() as scratch:
+            destination = Path(scratch) / "ViewLifecycleUITests.swift"
+            stock_digest = external_apple._prepare_probe(destination, application_relative_press=False)
+            self.assertEqual(destination.read_bytes(), stock)
+            self.assertEqual(stock_digest, collect.digest(stock))
+            diagnostic_digest = external_apple._prepare_probe(destination, application_relative_press=True)
+            diagnostic = destination.read_bytes()
+            self.assertEqual(diagnostic_digest, collect.digest(diagnostic))
+            self.assertNotEqual(diagnostic_digest, stock_digest)
+            offset = (
+                b"let switchOffset = CGVector(dx: (actuator.x - switchFrame.minX) / switchFrame.width,\n"
+                b"                                    dy: (actuator.y - switchFrame.minY) / switchFrame.height)\n"
+                b"        toggle.coordinate(withNormalizedOffset: switchOffset).press(forDuration: 0.05)"
+            )
+            self.assertEqual(stock.count(offset), 1)
+            self.assertEqual(
+                stock.replace(offset, b"app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)"),
+                diagnostic,
+            )
+
+    def test_application_relative_press_runs_as_a_separate_draft_diagnostic(self):
+        workflow = (external_apple.ROOT / ".github/workflows/compatibility.yml").read_text()
+        fixed, diagnostic = workflow.split("\n  view-lifecycle-switch-diagnostic:\n", 1)
+        diagnostic, scored_holdouts = diagnostic.split("\n  habittracking-apple-build:\n", 1)
+        for guard in ("github.event_name == 'pull_request'",
+                      "github.event.pull_request.head.repo.full_name == github.repository",
+                      "github.head_ref == 'codex/simparity-indiehabits-native-smoke'",
+                      "github.event.pull_request.draft"):
+            self.assertIn(guard, diagnostic)
+        self.assertIn("needs: [collect, compare, compare-cohort2]", diagnostic)
+        self.assertIn("trial: [1, 2, 3]", diagnostic)
+        self.assertIn("--require-pilot-profile --application-relative-press", diagnostic)
+        self.assertIn("name: view-lifecycle-switch-diagnostic-trial-${{ matrix.trial }}", diagnostic)
+        self.assertNotIn("--application-relative-press", fixed)
+        self.assertNotIn("view-lifecycle-switch-diagnostic", scored_holdouts)
+        self.assertIn("needs: [external-view-lifecycle-apple]", scored_holdouts)
 
     def test_navigation_taps_the_unique_if_else_button_with_fixed_deadlines(self):
         helper = external_apple.PROBE.read_text().split("private func openIfElse()", 1)[1].split(
@@ -178,7 +276,8 @@ class ViewLifecycleReferenceTests(unittest.TestCase):
         self.assertIn("switches.firstMatch.waitForExistence(timeout: 3), switches.count == 1", helper)
         self.assertEqual(helper.count(".tap()"), 1)
         self.assertIn("appFrame.contains(rowFrame)", helper)
-        self.assertIn("app.coordinate(withNormalizedOffset: CGVector(", helper)
+        self.assertIn("entry.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()", helper)
+        self.assertNotIn("app.coordinate(withNormalizedOffset:", helper)
         self.assertNotIn("entry.firstMatch.tap()", helper)
 
     def test_workflow_retains_reference_after_the_fixed_gates(self):

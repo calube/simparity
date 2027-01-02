@@ -1,0 +1,413 @@
+diff --git a/isim/buildlib/swift.py b/isim/buildlib/swift.py
+index 4211db4..e448b0b 100644
+--- a/isim/buildlib/swift.py
++++ b/isim/buildlib/swift.py
+@@ -964,7 +964,7 @@ Symbols
+ DeveloperToolsSupport -lswiftCoreGraphics -lswiftObjectiveC -lswiftFoundation -lswiftDispatch -lswift_Concurrency -framework Foundation
+ _CKShareMetadata -lswiftObjectiveC -lswiftFoundation -framework Foundation   # CloudKit's CKShare.Metadata, where UIKit's headers' CKShareMetadata resolves (#630)
+ UIKit -lswift_CKShareMetadata -lswiftDeveloperToolsSupport -lswiftSymbols -lswiftObjectiveC -lswiftFoundation -lswiftUniformTypeIdentifiers -lswiftDispatch -lswift_Concurrency -lswiftObservation -framework Foundation -framework UIKit
+-SwiftUI -lswiftDeveloperToolsSupport -lswiftObjectiveC -lswiftFoundation -lswiftUIKit -lswiftUniformTypeIdentifiers -lswiftCoreTransferable -lswiftCombine -lswiftDispatch -lswiftCoreGraphics -lswiftObservation -lswift_Concurrency -framework Foundation -framework UIKit -framework CoreText -framework Accessibility -lisim_host
++SwiftUI -lswiftDeveloperToolsSupport -lswiftObjectiveC -lswiftFoundation -lswiftUIKit -lswiftUniformTypeIdentifiers -lswiftCoreTransferable -lswiftCombine -lswiftDispatch -lswiftCoreGraphics -lswiftObservation -lswift_Concurrency -framework Foundation -framework UIKit -framework CoreText -framework Accessibility -lisim_host -lswiftUserNotifications -framework UserNotifications
+ Spatial -lswiftsimd
+ Charts -lswiftSpatial -lswiftObjectiveC -lswiftFoundation -lswiftUIKit -lswiftSwiftUI -lswiftCombine -lswiftDispatch -lswiftCoreGraphics -lswiftObservation -lswift_Concurrency -framework Foundation -framework UIKit
+ GameKit -lswiftObjectiveC -lswiftFoundation -lswiftUIKit -lswiftSwiftUI -lswiftNetwork -lswiftDispatch -lswift_Concurrency -framework Foundation -framework UIKit -alias _$s7GameKit35GKTurnBasedMatchmakerViewControllerC22_isimMatchmakingModeV1SivMTj _$s7GameKit35GKTurnBasedMatchmakerViewControllerC15matchmakingModeSivMTj -alias _$s7GameKit35GKTurnBasedMatchmakerViewControllerC22_isimMatchmakingModeV1SivMTq _$s7GameKit35GKTurnBasedMatchmakerViewControllerC15matchmakingModeSivMTq -alias _$s7GameKit35GKTurnBasedMatchmakerViewControllerC22_isimMatchmakingModeV1SivgTj _$s7GameKit35GKTurnBasedMatchmakerViewControllerC15matchmakingModeSivgTj -alias _$s7GameKit35GKTurnBasedMatchmakerViewControllerC22_isimMatchmakingModeV1SivgTq _$s7GameKit35GKTurnBasedMatchmakerViewControllerC15matchmakingModeSivgTq -alias _$s7GameKit35GKTurnBasedMatchmakerViewControllerC22_isimMatchmakingModeV1SivpMV _$s7GameKit35GKTurnBasedMatchmakerViewControllerC15matchmakingModeSivpMV -alias _$s7GameKit35GKTurnBasedMatchmakerViewControllerC22_isimMatchmakingModeV1SivsTj _$s7GameKit35GKTurnBasedMatchmakerViewControllerC15matchmakingModeSivsTj -alias _$s7GameKit35GKTurnBasedMatchmakerViewControllerC22_isimMatchmakingModeV1SivsTq _$s7GameKit35GKTurnBasedMatchmakerViewControllerC15matchmakingModeSivsTq   # GKTurnBasedMatchmakerViewController.matchmakingMode as Int (before #292)
+diff --git a/isim/frameworks/UIKit/UIAXSnapshot.m b/isim/frameworks/UIKit/UIAXSnapshot.m
+index 89d93fd..d6b4cbd 100644
+--- a/isim/frameworks/UIKit/UIAXSnapshot.m
++++ b/isim/frameworks/UIKit/UIAXSnapshot.m
+@@ -60,13 +60,13 @@ static NSString *ax_type(UIView *v, BOOL *leaf) {
+     if ([v isKindOfClass:[UIActivityIndicatorView class]]) { *leaf = YES; return @"activityIndicator"; }
+     if ([v isKindOfClass:[UIProgressView class]]) { *leaf = YES; return @"progressIndicator"; }
+     if ([v isKindOfClass:[UIButton class]] || (v.accessibilityTraits & UIAccessibilityTraitButton) || class_named_like(v, "SUIControl")) { *leaf = YES; return @"button"; }
++    if ([v isKindOfClass:[UITableViewCell class]] || [v isKindOfClass:[UICollectionViewCell class]] || class_named_like(v, "SUIListRow")) return @"cell";
+     if ([v isKindOfClass:[UIControl class]]) { *leaf = YES; return @"button"; }
+     if ([v isKindOfClass:[UILabel class]]) { *leaf = YES; return @"staticText"; }
+     if ([v isKindOfClass:[UIImageView class]]) return @"image";
+     if ([v isKindOfClass:[UINavigationBar class]] || class_named_like(v, "SUINavBar")) return @"navigationBar";
+     if ([v isKindOfClass:[UITabBar class]] || class_named_like(v, "SUITabBar")) return @"tabBar";
+     if ([v isKindOfClass:[UIToolbar class]]) return @"toolbar";
+-    if ([v isKindOfClass:[UITableViewCell class]] || [v isKindOfClass:[UICollectionViewCell class]] || class_named_like(v, "SUIListRow")) return @"cell";
+     if ([v isKindOfClass:[UITableView class]]) return @"table";
+     if ([v isKindOfClass:[UICollectionView class]] || class_named_like(v, "SUIListScroll")) return @"collectionView";
+     if ([v isKindOfClass:[UIScrollView class]]) return @"scrollView";
+@@ -141,6 +141,7 @@ static void emit(NSMutableString *out, UIView *v, int depth, CGRect screen) {
+     [out appendFormat:@"%d\t%@\t%g\t%g\t%g\t%g\t%@\t%@\t%@\t%@\t%@%@%@%@%@\n", depth, type, r.origin.x, r.origin.y, r.size.width, r.size.height,
+         esc(ident), esc(label), esc(value), esc(placeholder), enabled ? @"e" : @"", selected ? @"s" : @"", focused ? @"f" : @"", hittable ? @"h" : @"",
+         systemAlert ? @"y" : @""];
++    if (v.accessibilityElementsHidden) return;
+     if (v == w && class_named_like(v, "IsimKeyboardWindow")) {        /* the system keyboard: a keyboard element with its keys */
+         [out appendFormat:@"%d\tkeyboard\t%g\t%g\t%g\t%g\t\t\t\t\te%@\n", depth + 1, r.origin.x, r.origin.y, r.size.width, r.size.height, hittable ? @"h" : @""];
+         for (UIView *s in v.subviews) emit(out, s, depth + 2, screen);
+diff --git a/isim/sdk-src/Frameworks/Foundation/NSUserDefaults.h b/isim/sdk-src/Frameworks/Foundation/NSUserDefaults.h
+index 38ed931..b51dc11 100644
+--- a/isim/sdk-src/Frameworks/Foundation/NSUserDefaults.h
++++ b/isim/sdk-src/Frameworks/Foundation/NSUserDefaults.h
+@@ -1,7 +1,7 @@
+ #pragma once
+ #import <Foundation/NSObject.h>
+ NS_ASSUME_NONNULL_BEGIN
+-@class NSString, NSArray, NSDictionary<KeyType, ObjectType>;
++@class NSString, NSData, NSArray, NSDictionary<KeyType, ObjectType>;
+ /* isim: persisted as an XML plist in the app container (Library/Preferences/<bundle id>.plist). */
+ FOUNDATION_EXPORT NSString *const NSGlobalDomain;
+ @interface NSUserDefaults : NSObject
+@@ -16,6 +16,7 @@ FOUNDATION_EXPORT NSString *const NSGlobalDomain;
+ - (BOOL)boolForKey:(NSString *)defaultName;
+ - (void)setBool:(BOOL)value forKey:(NSString *)defaultName;
+ - (nullable NSString *)stringForKey:(NSString *)defaultName;
++- (nullable NSData *)dataForKey:(NSString *)defaultName;
+ - (double)doubleForKey:(NSString *)defaultName;
+ - (void)setDouble:(double)value forKey:(NSString *)defaultName;
+ - (nullable NSArray *)arrayForKey:(NSString *)defaultName;
+diff --git a/isim/swift/overlays/Foundation/Calendar.swift b/isim/swift/overlays/Foundation/Calendar.swift
+index 2c3c41c..d0c53dd 100644
+--- a/isim/swift/overlays/Foundation/Calendar.swift
++++ b/isim/swift/overlays/Foundation/Calendar.swift
+@@ -10,8 +10,16 @@ public struct DateComponents: Hashable, Sendable, CustomStringConvertible {
+     public var year: Int?
+     public var month: Int?
+     public var day: Int?
+-    public var hour: Int?
+-    public var minute: Int?
++    private var _hour: Int?
++    public var hour: Int? {
++        get { _hour }
++        set { _hour = newValue }
++    }
++    private var _minute: Int?
++    public var minute: Int? {
++        get { _minute }
++        set { _minute = newValue }
++    }
+     public var second: Int?
+     public var nanosecond: Int?
+     public var weekday: Int?
+diff --git a/isim/swift/overlays/Foundation/Foundation.swift b/isim/swift/overlays/Foundation/Foundation.swift
+index 30b3e8c..3480450 100644
+--- a/isim/swift/overlays/Foundation/Foundation.swift
++++ b/isim/swift/overlays/Foundation/Foundation.swift
+@@ -227,6 +227,15 @@ extension Date: Strideable {
+ extension NSDate {
+   @usableFromInline static func __isim_now() -> Double { NSDate.timeIntervalSinceReferenceDate_isim() }
+ }
++public protocol ReferenceConvertible: CustomDebugStringConvertible, CustomStringConvertible, Hashable, _ObjectiveCBridgeable {
++  associatedtype ReferenceType: NSObject, NSCopying
++}
++
++extension Date: ReferenceConvertible {
++  public typealias ReferenceType = NSDate
++  public var debugDescription: String { description }
++}
++
+ extension Date: _ObjectiveCBridgeable {
+   public func _bridgeToObjectiveC() -> NSDate { NSDate(timeIntervalSinceReferenceDate: timeIntervalSinceReferenceDate) }
+   public static func _forceBridgeFromObjectiveC(_ x: NSDate, result: inout Date?) { result = Date(timeIntervalSinceReferenceDate: x.timeIntervalSinceReferenceDate) }
+diff --git a/isim/swift/overlays/SwiftUI/ColorBridge.swift b/isim/swift/overlays/SwiftUI/ColorBridge.swift
+new file mode 100644
+index 0000000..573d86f
+--- /dev/null
++++ b/isim/swift/overlays/SwiftUI/ColorBridge.swift
+@@ -0,0 +1,9 @@
++import UIKit
++
++extension UIColor {
++    public convenience init(_ color: Color) {
++        self.init(dynamicProvider: { traits in
++            color.uiColor.resolvedColor(with: traits)
++        })
++    }
++}
+diff --git a/isim/swift/overlays/SwiftUI/Core.swift b/isim/swift/overlays/SwiftUI/Core.swift
+index 4826a84..5263f11 100644
+--- a/isim/swift/overlays/SwiftUI/Core.swift
++++ b/isim/swift/overlays/SwiftUI/Core.swift
+@@ -4,6 +4,7 @@
+ // position (identity path). See docs/COVERAGE.md for the supported API.
+ @_exported import UIKit
+ @_exported import Foundation
++@_exported import UserNotifications
+ @_exported import Combine
+ @_exported import Observation
+ @_exported import CoreTransferable           // like Apple's: `import SwiftUI` is enough for Transferable types
+diff --git a/isim/swift/overlays/SwiftUI/Presentation.swift b/isim/swift/overlays/SwiftUI/Presentation.swift
+index 211bfdc..4bb582f 100644
+--- a/isim/swift/overlays/SwiftUI/Presentation.swift
++++ b/isim/swift/overlays/SwiftUI/Presentation.swift
+@@ -129,24 +129,29 @@ extension View {
+                                 _applySizing(hc, state.sheetConfig)          // presentationSizing (iPad)
+                             }
+                         } else { _prepareZoomCover(hc, state, from: g?.hostView) }
+-                        hc.onUIKitDismiss = { [weak state] in
++                        hc.onUIKitDismiss = { [weak state, weak g] in
+                             guard let state, state.controller != nil else { return }
+                             state.controller = nil
++                            if fullScreen { g?.hostView?.accessibilityElementsHidden = false }
+                             setPresented(false); onDismiss?()
+                         }
+                         state.controller = hc; state.lastContentID = id
+                         let zoom = state.zoomSource
++                        if fullScreen { g?.hostView?.accessibilityElementsHidden = true }
+                         _topController(from: g?.hostView)?.present(hc, animated: zoom == nil, completion: nil)
+                         if let src = zoom { _zoomIn(hc.view, from: src) }           // navigationTransition(.zoom) on a cover
+                     }
+                 } else if let hc = state.controller {
+                     state.controller = nil
+                     (hc as? _SUIPresentedHostingController)?.onUIKitDismiss = nil
++                    let finish = {
++                        if fullScreen { g?.hostView?.accessibilityElementsHidden = false }
++                        onDismiss?()
++                    }
+                     if state.zoomSource != nil, case .zoom(let key) = state.transition.kind, let src = _ZoomSources.views[key]?.view, src.window != nil {
+-                        _zoomOut(hc.view, to: src.convert(src.bounds, to: nil)) { hc.dismiss(animated: false, completion: nil) }
+-                    } else { hc.dismiss(animated: true, completion: nil) }
++                        _zoomOut(hc.view, to: src.convert(src.bounds, to: nil)) { hc.dismiss(animated: false, completion: finish) }
++                    } else { hc.dismiss(animated: true, completion: finish) }
+                     state.zoomSource = nil
+-                    onDismiss?()
+                 }
+             }
+             return node
+diff --git a/isim/swift/overlays/SwiftUI/TabView.swift b/isim/swift/overlays/SwiftUI/TabView.swift
+index e7c7506..80ede6e 100644
+--- a/isim/swift/overlays/SwiftUI/TabView.swift
++++ b/isim/swift/overlays/SwiftUI/TabView.swift
+@@ -6,6 +6,47 @@
+ // a selected search tab turns the bar into the other tabs' circle and its `.searchable` field; prominent: tinted).
+ import UIKit
+ 
++@available(iOS 14.0, *)
++public protocol IndexViewStyle {}
++
++@available(iOS 14.0, *)
++public struct PageIndexViewStyle: IndexViewStyle {
++    public struct BackgroundDisplayMode: Sendable {
++        let style: UIPageControl.BackgroundStyle
++
++        public static let automatic = Self(style: .automatic)
++        public static let always = Self(style: .prominent)
++        public static let interactive = Self(style: .automatic)
++        public static let never = Self(style: .minimal)
++    }
++
++    let backgroundDisplayMode: BackgroundDisplayMode
++
++    public init(backgroundDisplayMode: BackgroundDisplayMode = .automatic) {
++        self.backgroundDisplayMode = backgroundDisplayMode
++    }
++}
++
++@available(iOS 14.0, *)
++extension IndexViewStyle where Self == PageIndexViewStyle {
++    public static var page: PageIndexViewStyle { .init() }
++    public static func page(backgroundDisplayMode: PageIndexViewStyle.BackgroundDisplayMode) -> PageIndexViewStyle {
++        .init(backgroundDisplayMode: backgroundDisplayMode)
++    }
++}
++
++private struct _PageIndexBackgroundKey: EnvironmentKey {
++    static let defaultValue: UIPageControl.BackgroundStyle? = nil
++}
++
++@available(iOS 14.0, *)
++extension View {
++    public func indexViewStyle<S: IndexViewStyle>(_ style: S) -> some View {
++        let background = (style as? PageIndexViewStyle)?.backgroundDisplayMode.style
++        return _env { $0[_PageIndexBackgroundKey.self] = background }
++    }
++}
++
+ public protocol TabViewStyle {}
+ public struct DefaultTabViewStyle: TabViewStyle { public init() {} }
+ public struct PageTabViewStyle: TabViewStyle {
+@@ -165,6 +206,7 @@ public struct TabView<SelectionValue: Hashable, Content: View>: View, _Primitive
+         // the tab to go back to from the search tab (the last other tab selected)
+         if index < items.count, items[index].role != 1 { host.lastRegular = index }
+         node.searchHost = host
++        node.pageIndexBackground = ctx.environment[_PageIndexBackgroundKey.self]
+         if #available(iOS 18.0, *), let b = custom as? Binding<TabViewCustomization> {
+             node.setHidden = { id, hidden in
+                 var c = b.wrappedValue
+@@ -201,6 +243,7 @@ final class _TabViewNode: _Node {
+     let tabs: [_Node], items: [_TabItemInfo], selected: Int, select: (Int) -> Void, style: _TabStyle, tint: UIColor
+     var safeTop: CGFloat = 0, safeBottom: CGFloat = 0
+     var barHidden = false
++    var pageIndexBackground: UIPageControl.BackgroundStyle?
+     // TabView+More.swift: iOS 26 bottom accessory and minimizing, iPad sidebar (sidebarAdaptable)
+     var accessory: _Node?
+     var minimized = false, minimizeBehavior = 0
+@@ -257,15 +300,19 @@ final class _TabViewNode: _Node {
+         }
+         (view as? _SUIPager)?.selectedContainer = g.views[path + "|tab\(selected)"]
+         if case .page(let dots) = style {
+-            let pc = g.view(path + "|dots") { UIPageControl() }
++            let pc = g.view(path + "|dots") { _SUIPageControl(frame: .zero) }
+             if pc.superview !== view { view.addSubview(pc) } else { view.bringSubviewToFront(pc) }
+             pc.numberOfPages = tabs.count; pc.currentPage = selected
+             pc.isHidden = !dots || tabs.count < 2
+             pc.currentPageIndicatorTintColor = .label; pc.pageIndicatorTintColor = .tertiaryLabel
+             let s = pc.sizeThatFits(.zero)
+             pc.frame = CGRect(x: (view.bounds.width - s.width) / 2, y: view.bounds.height - safeBottom - s.height - 8, width: s.width, height: s.height)
+-            pc.isUserInteractionEnabled = false
++            pc.backgroundStyle = pageIndexBackground ?? .automatic
++            pc.isUserInteractionEnabled = pageIndexBackground != nil
++            pc.select = select
++            (view as? _SUIPager)?.pageControl = pc
+         } else {
++            (view as? _SUIPager)?.pageControl = nil
+             let bar = g.view(path + "|bar") { _SUITabBar(frame: .zero) }
+             if bar.superview !== view { view.addSubview(bar) } else { view.bringSubviewToFront(bar) }
+             if _tabBarMode() >= 2 {                // iPad iOS 18+: a capsule centered at the top
+@@ -288,11 +335,25 @@ final class _TabViewNode: _Node {
+     }
+ }
+ 
++final class _SUIPageControl: UIPageControl {
++    var select: ((Int) -> Void)?
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        addTarget(self, action: #selector(changed), for: .valueChanged)
++    }
++
++    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
++
++    @objc func changed() { select?(currentPage) }
++}
++
+ /// The page-style container: horizontal swipes move between pages.
+ final class _SUIPager: UIView {
+     var node: _TabViewNode?
+     var pan: UIPanGestureRecognizer?
+     weak var selectedContainer: UIView?
++    weak var pageControl: UIPageControl?
+     private var scrollObserver: NSObjectProtocol?
+     private var lastScroll: [ObjectIdentifier: CGFloat] = [:]
+     override init(frame: CGRect) {
+@@ -323,7 +384,11 @@ final class _SUIPager: UIView {
+     }
+     /// only the page style pages: a tab-bar TabView's pan must not take drags from its content (list row swipes)
+     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+-        if g === pan, let n = node, case .bar = n.style { return false }
++        if g === pan, let n = node {
++            if case .bar = n.style { return false }
++            if let pageControl, !pageControl.isHidden, pageControl.isUserInteractionEnabled,
++               pageControl.frame.contains(g.location(in: self)) { return false }
++        }
+         return true
+     }
+     @objc func panned(_ g: UIPanGestureRecognizer) {
+diff --git a/isim/swift/overlays/SwiftUI/Text+Formatting.swift b/isim/swift/overlays/SwiftUI/Text+Formatting.swift
+index eb8cb91..c32ca95 100644
+--- a/isim/swift/overlays/SwiftUI/Text+Formatting.swift
++++ b/isim/swift/overlays/SwiftUI/Text+Formatting.swift
+@@ -181,9 +181,22 @@ func _relative(_ seconds: Double) -> String {
+ 
+ extension LocalizedStringKey.StringInterpolation {
+     public mutating func appendInterpolation(_ date: Date, style: Text.DateStyle) {
++        if style.id >= 2 {
++            liveDates[arguments.count] = .init(date: date, style: style)
++            key += "%@"; arguments.append("")
++            return
++        }
+         let s = MainActor.assumeIsolated { _dateText(date, style, now: Date()) }
+         key += "%@"; arguments.append(s)
+     }
++    public mutating func appendInterpolation<Subject: ReferenceConvertible>(_ subject: Subject, formatter: Formatter?) {
++        key += "%@"
++        if let formatter {
++            arguments.append(formatter.string(for: subject._bridgeToObjectiveC()) ?? "")
++        } else {
++            arguments.append(subject.description)
++        }
++    }
+     public mutating func appendInterpolation<Subject: NSObject>(_ subject: Subject, formatter: Formatter) {
+         key += "%@"; arguments.append(formatter.string(for: subject) ?? "")
+     }
+@@ -342,7 +355,10 @@ extension Text {
+             return _parseMarkdown(s).map { $0.map(\.0).joined() } ?? s
+         }
+     }
+-    var _hasLive: Bool { _x.live?.ticks == true || (_x.parts?.contains { $0._hasLive } ?? false) }
++    var _hasLive: Bool {
++        if case .localized(let key, _, _) = storage, !key.liveDates.isEmpty { return true }
++        return _x.live?.ticks == true || (_x.parts?.contains { $0._hasLive } ?? false)
++    }
+ }
+ 
+ @MainActor func _textRuns(_ t: Text, _ inherit: _TextInherit, _ env: EnvironmentValues) -> [_TextRun] {
+diff --git a/isim/swift/overlays/SwiftUI/Views.swift b/isim/swift/overlays/SwiftUI/Views.swift
+index d90be43..ea4abdf 100644
+--- a/isim/swift/overlays/SwiftUI/Views.swift
++++ b/isim/swift/overlays/SwiftUI/Views.swift
+@@ -299,11 +299,21 @@ extension Font.TextStyle {
+ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, Sendable {
+     let key: String
+     let arguments: [String]
++    struct LiveDate: Sendable, Equatable {
++        let date: Date
++        let style: Text.DateStyle
++    }
++    private(set) var liveDates: [Int: LiveDate] = [:]
+     public init(_ value: String) { key = value; arguments = [] }
+     public init(stringLiteral value: String) { key = value; arguments = [] }
+-    public init(stringInterpolation: StringInterpolation) { key = stringInterpolation.key; arguments = stringInterpolation.arguments }
++    public init(stringInterpolation: StringInterpolation) {
++        key = stringInterpolation.key
++        arguments = stringInterpolation.arguments
++        liveDates = stringInterpolation.liveDates
++    }
+     public struct StringInterpolation: StringInterpolationProtocol {
+         var key = "", arguments: [String] = []
++        var liveDates: [Int: LiveDate] = [:]
+         public init(literalCapacity: Int, interpolationCount: Int) {}
+         public mutating func appendLiteral(_ s: String) { key += s.replacingOccurrences(of: "%", with: "%%") }
+         public mutating func appendInterpolation(_ s: String) { key += "%@"; arguments.append(s) }
+@@ -312,7 +322,13 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, S
+     }
+     func resolved(_ bundle: Bundle? = nil, table: String? = nil) -> String {
+         let format = (bundle ?? .main).localizedString(forKey: key, value: nil, table: table)
+-        return arguments.isEmpty ? format : _format(format, arguments)
++        if liveDates.isEmpty { return arguments.isEmpty ? format : _format(format, arguments) }
++        var values = arguments
++        let now = Date()
++        for (index, item) in liveDates {
++            values[index] = MainActor.assumeIsolated { _dateText(item.date, item.style, now: now) }
++        }
++        return _format(format, values)
+     }
+ }
+ func _format(_ format: String, _ args: [String]) -> String {
+diff --git a/isim/frameworks/UIKit/UIApplication.m b/isim/frameworks/UIKit/UIApplication.m
+index c6c04ac..d0468aa 100644
+--- a/isim/frameworks/UIKit/UIApplication.m
++++ b/isim/frameworks/UIKit/UIApplication.m
+@@ -846,7 +846,9 @@ static BOOL requires_full_screen(void) {
+ - (void)endIgnoringInteractionEvents {}
+ - (BOOL)sendAction:(SEL)action to:(id)target from:(id)sender forEvent:(UIEvent *)event {
+     if (!target) {
+-        for (UIResponder *r = [sender isKindOfClass:[UIResponder class]] ? sender : nil; r; r = r.nextResponder)
++        UIResponder *start = [sender isKindOfClass:[UIResponder class]] ? sender : nil;
++        if (!sender) start = isim_ui_first_responder();
++        for (UIResponder *r = start; r; r = r.nextResponder)
+             if ([r respondsToSelector:action]) { target = r; break; }
+     }
+     if (!target) return NO;
+diff --git a/isim/frameworks/UIKit/UIPresentation.m b/isim/frameworks/UIKit/UIPresentation.m
+index a18bc9d..7ad6198 100644
+--- a/isim/frameworks/UIKit/UIPresentation.m
++++ b/isim/frameworks/UIKit/UIPresentation.m
+@@ -384,3 +384,13 @@ UITraitCollection *isim_ui_presented_traits(UIViewController *vc, UIViewControll
+ }
+-- (void)touchesEnded:(NSSet *)t withEvent:(UIEvent *)e { [self.presentation tappedOutside]; }
++- (void)touchesEnded:(NSSet *)t withEvent:(UIEvent *)e {
++    __IsimPresentation *p = self.presentation;
++    for (UITouch *touch in t) {
++        UIView *hit = touch.view;
++        if (hit && (hit == self || hit == p.dim)) {
++            [p tappedOutside];
++            return;
++        }
++    }
++    [super touchesEnded:t withEvent:e];
++}
+ @end

@@ -107,6 +107,16 @@ def _invoke(args, *, timeout=60, log=None):
     return completed
 
 
+def _capture_counter_trace(simctl, udid, output):
+    with (output / "counter-trace.log").open("x") as log:
+        trace = _invoke([
+            *simctl, "spawn", udid, "log", "show", "--style", "compact",
+            "--predicate", 'subsystem == "org.simparity.tap-diagnostic"',
+        ], timeout=30, log=log)
+    if trace.returncode:
+        raise RuntimeError("Could not read the diagnostic simulator counter log")
+
+
 def run(project: Path, output: Path, device: str, os_major: int,
         *, test_timeout: int = 900, only_testing: tuple[str, ...] = (),
         capture_counter_trace: bool = False) -> dict[str, str]:
@@ -196,20 +206,20 @@ def _run(project, output, device, os_major, test_timeout, only_testing, capture_
                 or actual["modelName"] != device or actual.get("osVersion") != runtime["version"]
                 or actual["osBuildNumber"] != runtime["buildversion"]):
             raise RuntimeError("XCResult device does not match the requested simulator")
-        results, failures = parse_results(report)
+        try:
+            results, failures = parse_results(report)
+        except RuntimeError:
+            if capture_counter_trace:
+                with suppress(OSError, RuntimeError):
+                    _capture_counter_trace(simctl, udid, output)
+            raise
         if code != (65 if failures else 0):
             raise RuntimeError("XCResult assertions and xcodebuild exit status disagree")
         metadata["failure_messages"] = failures
         metadata["architecture"] = actual["architecture"]
         meta_path.write_text(json.dumps(metadata, indent=2) + "\n")
         if capture_counter_trace:
-            with (output / "counter-trace.log").open("x") as log:
-                trace = _invoke([
-                    *simctl, "spawn", udid, "log", "show", "--style", "compact",
-                    "--predicate", 'subsystem == "org.simparity.tap-diagnostic"',
-                ], timeout=30, log=log)
-            if trace.returncode:
-                raise RuntimeError("Could not read the diagnostic simulator counter log")
+            _capture_counter_trace(simctl, udid, output)
         return results
     finally:
         # Deletion must succeed. A failed boot can leave the device already shut down.

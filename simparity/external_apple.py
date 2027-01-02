@@ -2,18 +2,20 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import suppress
+from contextlib import closing, suppress
 import json
 from pathlib import Path
 import platform
 import plistlib
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 from uuid import UUID, uuid4
+from xml.parsers.expat import ExpatError
 
 from . import apple, collect, external
 
@@ -26,6 +28,67 @@ TESTS = {"testConditionalContent": "conditional-content", "testElapsedTime": "el
 REFERENCE_RUNTIME = ("18.6", "22G86")
 REFERENCE_XCODE = ("16.4", "16F6")
 REFERENCE_ARCHITECTURE = "x86_64"
+XCTEST_BUDGET = 900
+APPLICATION_RELATIVE_PRESS = b"app.coordinate(withNormalizedOffset: offset).press(forDuration: 0.05)"
+SWITCH_RELATIVE_PRESS = b"""let switchOffset = CGVector(dx: (actuator.x - switchFrame.minX) / switchFrame.width,
+                                    dy: (actuator.y - switchFrame.minY) / switchFrame.height)
+        toggle.coordinate(withNormalizedOffset: switchOffset).press(forDuration: 0.05)"""
+
+
+def _prepare_probe(path: Path, *, application_relative_press: bool) -> str:
+    source = PROBE.read_bytes()
+    if application_relative_press:
+        collect.require(source.count(SWITCH_RELATIVE_PRESS) == 1, "ViewLifecycle switch press fixture changed")
+        source = source.replace(SWITCH_RELATIVE_PRESS, APPLICATION_RELATIVE_PRESS)
+    path.write_bytes(source)
+    return collect.digest(source)
+
+
+def verify_xcresult(bundle: Path) -> str:
+    message = f"Incomplete {bundle.stem} XCResult: {bundle.parent.name}"
+    try:
+        with (bundle / "Info.plist").open("rb") as plist:
+            root = plistlib.load(plist)["rootId"]["hash"]
+        with (bundle / "database.sqlite3").open("rb") as database:
+            header = database.read(16)
+    except (OSError, KeyError, TypeError, ValueError, ExpatError) as error:
+        raise ValueError(message) from error
+    collect.require(header == b"SQLite format 3\0", message)
+    collect.require(isinstance(root, str) and re.fullmatch(r"0~[A-Za-z0-9_-]+={0,2}", root), message)
+    for prefix in ("data.", "refs."):
+        blob = bundle / "Data" / (prefix + root)
+        collect.require(blob.is_file() and blob.stat().st_size > 0, message)
+    return root
+
+
+def verify_native_outcome(bundle: Path, test: str, device: str, profile: dict, outcome: str) -> None:
+    verify_native_outcomes(bundle, {test: outcome}, device, profile)
+
+
+def verify_native_outcomes(bundle: Path, outcomes: dict[str, str], device: str, profile: dict) -> None:
+    database = (bundle / "database.sqlite3").absolute().as_uri()
+    try:
+        with closing(sqlite3.connect(database + "?mode=ro&immutable=1", uri=True)) as connection:
+            connection.execute("PRAGMA trusted_schema = OFF")
+            destinations = connection.execute("""
+                SELECT device.identifier, device.modelName, destination.architecture,
+                       device.operatingSystemVersionWithBuildNumber
+                FROM RunDestinations AS destination
+                LEFT JOIN Devices AS device ON device.rowid = destination.device_fk
+            """).fetchmany(2)
+            results = connection.execute("""
+                SELECT test.identifier, run.result
+                FROM TestCaseRuns AS run
+                LEFT JOIN TestCases AS test ON test.rowid = run.testCase_fk
+            """).fetchmany(len(outcomes) + 1)
+    except sqlite3.DatabaseError as error:
+        raise ValueError(f"Cannot read the {bundle.stem} native XCTest result") from error
+    expected_device = (device, profile["device"], profile["architecture"], f"{profile['os']} ({profile['build']})")
+    native_status = {"pass": "Success", "fail": "Failure"}
+    expected_results = {(test, native_status[outcome]) for test, outcome in outcomes.items()}
+    collect.require(destinations == [expected_device] and len(results) == len(expected_results)
+                    and set(results) == expected_results,
+                    f"{bundle.stem} native XCResult disagrees with the XCTest export")
 
 
 def _test_identifiers(nodes):
@@ -105,12 +168,13 @@ def validate_attachments(directory: Path, outcomes: dict, udid: str) -> None:
         raise RuntimeError("ViewLifecycle observations disagree with XCTest outcomes")
 
 
-def _log(command: list, path: Path, timeout: int) -> int:
+def _log(command: list, path: Path, timeout: int | float) -> int:
     with path.open("x") as stream:
         return apple._invoke(command, log=stream, timeout=timeout).returncode
 
 
-def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: bool = False) -> dict:
+def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: bool = False,
+        application_relative_press: bool = False) -> dict:
     collection_started = time.monotonic()
     checkout, output = checkout.resolve(), output.resolve()
     if checkout == output or checkout in output.parents:
@@ -162,16 +226,29 @@ def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: 
             apple._invoke([*simctl, "install", udid, app], timeout=120)
             host = work / "host"
             shutil.copytree(ROOT / "Countertop", host)
-            shutil.copyfile(PROBE, host / "CountertopUITests" / PROBE.name)
+            probe_sha256 = _prepare_probe(host / "CountertopUITests" / PROBE.name,
+                                          application_relative_press=application_relative_press)
             bundle = output / "ViewLifecycle.xcresult"
-            start = time.monotonic()
-            code = _log([
-                "xcodebuild", "test", "-project", host / "Countertop.xcodeproj",
+            command = [
+                "-project", host / "Countertop.xcodeproj",
                 "-scheme", "Countertop", "-destination", destination,
                 "-parallel-testing-enabled", "NO", "-derivedDataPath", work / "test-derived",
+            ]
+            start = time.monotonic()
+            if _log(["xcodebuild", "build-for-testing", *command], output / "test-build.log", XCTEST_BUDGET):
+                raise RuntimeError("ViewLifecycle test host did not build")
+            built = time.monotonic()
+            remaining = XCTEST_BUDGET - (built - start)
+            if remaining <= 0:
+                raise RuntimeError("ViewLifecycle test host exhausted the XCTest budget")
+            code = _log([
+                "xcodebuild", "test-without-building", *command,
                 "-only-testing:CountertopUITests/ViewLifecycleUITests", "-resultBundlePath", bundle,
-            ], output / "xcodebuild.log", 900)
-            test_seconds = round(time.monotonic() - start, 3)
+            ], output / "xcodebuild.log", remaining)
+            finished = time.monotonic()
+            test_seconds = round(finished - start, 3)
+            test_host_build_seconds = round(built - start, 3)
+            test_execution_seconds = round(finished - built, 3)
         if code not in (0, 65) or not (bundle / "Info.plist").is_file():
             raise RuntimeError(f"No usable external XCResult (xcodebuild exit {code})")
         raw = apple._invoke(["xcrun", "xcresulttool", "get", "test-results", "tests",
@@ -185,17 +262,26 @@ def run(manifest: dict, checkout: Path, output: Path, *, require_pilot_profile: 
         apple._invoke(["xcrun", "xcresulttool", "export", "attachments",
                        "--path", bundle, "--output-path", output / "attachments"])
         validate_attachments(output / "attachments", outcomes, udid)
+        profile = {"device": DEVICE, "udid": udid, "os": runtime["version"],
+                   "build": runtime["buildversion"], "architecture": report["devices"][0]["architecture"],
+                   "xcode_version": match[1], "xcode_build": match[2]}
+        verify_xcresult(bundle)
+        verify_native_outcomes(bundle, {
+            f"ViewLifecycleUITests/{method}()": outcomes[journey] for method, journey in TESTS.items()
+        }, udid, profile)
         if external.verify_checkout(checkout, manifest) != source:
             raise RuntimeError("ViewLifecycle source changed during reference collection")
         result = {
             "schema_version": 1, "backend": "apple", "paired": False, "outcome": "reference_sample",
             "app": {"revision": manifest["revision"], "source_sha256": source[0], "source_file_count": source[1]},
-            "profile": {"device": DEVICE, "udid": udid, "os": runtime["version"],
-                        "build": runtime["buildversion"], "architecture": report["devices"][0]["architecture"],
-                        "xcode_version": match[1], "xcode_build": match[2]},
+            "profile": profile,
             "test_exit": code, "build_seconds": build_seconds, "test_seconds": test_seconds,
+            "test_host_build_seconds": test_host_build_seconds, "test_execution_seconds": test_execution_seconds,
             "journeys": outcomes,
         }
+        if application_relative_press:
+            result.update(outcome="diagnostic_sample", diagnostic="application-relative-press",
+                          probe_sha256=probe_sha256)
     finally:
         with suppress(RuntimeError):
             apple._invoke([*simctl, "shutdown", udid])
@@ -212,11 +298,14 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--require-pilot-profile", action="store_true",
                         help="Require the iOS runtime, Xcode build and architecture of the pilot")
+    parser.add_argument("--application-relative-press", action="store_true",
+                        help="Collect an unscored press anchored to the application's frame")
     args = parser.parse_args()
     try:
         result = run(
             external.load_manifest(args.manifest), args.checkout, args.out,
             require_pilot_profile=args.require_pilot_profile,
+            application_relative_press=args.application_relative_press,
         )
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError,
             subprocess.SubprocessError) as exc:
